@@ -2,6 +2,7 @@ import json, re, html, os
 from datetime import date, timedelta
 from utils.gemini_client import ask_gemini
 from utils.agent_memory import remember, get_hints
+from utils.json_repair import loads_lenient
 
 SYSTEM = """당신은 콘텐츠 브리프를 작성하는 편집자입니다. JSON만 출력합니다."""
 
@@ -140,12 +141,11 @@ def run(newsletter_text: str, newsletter_data: dict = None) -> dict:
     raw = raw.replace("```json", "").replace("```", "").strip()
 
     try:
-        brief = json.loads(raw)
-    except json.JSONDecodeError:
-        match = re.search(r'\{.*\}', raw, re.DOTALL)
-        if not match:
-            raise ValueError(f"JSON 블록을 찾을 수 없음: {raw[:200]}")
-        brief = json.loads(match.group())
+        brief = loads_lenient(raw)  # 쉼표 누락·끝 쉼표 같은 흔한 문법 오류는 고쳐서 읽는다
+    except ValueError as e:
+        head, tail = raw[:150].replace("\n", " "), raw[-150:].replace("\n", " ")
+        print(f"  ⚠️  브리프 JSON 해석 실패({len(raw)}자): {e}\n     앞: {head}\n     뒤: {tail}")
+        raise
 
     # blog ↔ instagram 주제 중복 검증
     blog_title = brief.get("blog", {}).get("title", "")
@@ -178,7 +178,7 @@ JSON만 출력"""
             import time as _time; _time.sleep(3)
             raw_blog = ask_gemini(blog_regen_prompt, system=SYSTEM, temperature=0.65, json_mode=True, max_tokens=800)
             raw_blog = raw_blog.replace("```json","").replace("```","").strip()
-            new_blog = json.loads(raw_blog)
+            new_blog = loads_lenient(raw_blog)
             new_title = new_blog.get("title", "")
             still_overlap = any(
                 _title_overlap(new_title, item.get("headline","")) >= 0.7
@@ -224,7 +224,7 @@ JSON만 출력"""
                 import time as _time; _time.sleep(3)
                 raw_car = ask_gemini(car_prompt, system=SYSTEM, temperature=0.5, json_mode=True, max_tokens=600)
                 raw_car = raw_car.replace("```json","").replace("```","").strip()
-                car_item = json.loads(raw_car)
+                car_item = loads_lenient(raw_car)
                 if _is_car(car_item):
                     brief["instagram"][0] = car_item
                     print("  ✅ instagram[0] 자동차 카드 재생성 완료")
@@ -259,7 +259,7 @@ source_facts는 반드시 80자 이상. "없음" 금지."""
             import time as _time; _time.sleep(3)
             raw2 = ask_gemini(single_prompt, system=SYSTEM, temperature=0.65, json_mode=True, max_tokens=600)
             raw2 = raw2.replace("```json","").replace("```","").strip()
-            patched = json.loads(raw2)
+            patched = loads_lenient(raw2)
             if len(str(patched.get("source_facts","")).strip()) >= 50:
                 brief["instagram"][idx] = patched
                 regenerated += 1
