@@ -1,15 +1,57 @@
 name: 📰 AI 파이프라인 (수집 + 생성)
 
+# GitHub 예약 실행은 보장되지 않는다 — 이 저장소는 한 번에 5~13시간 늦거나 통째로 빠진다(2026-12-01·02).
+# 그래서 아침에 여러 번 예약해 두고, 그날 치가 이미 있으면 guard 가 나머지를 건너뛴다.
+# 정각(:00)은 가장 붐벼서 일부러 어긋난 분으로 둔다. 수동 실행은 항상 진행한다.
 on:
   schedule:
-    # 매일 21:00 UTC = 익일 06:00 KST
+    # 매일 21:00 UTC = 익일 06:00 KST (기본)
     - cron: '0 21 * * *'
+    # 백업 슬롯: 07:23 · 08:47 · 10:17 · 12:37 KST
+    - cron: '23 22 * * *'
+    - cron: '47 23 * * *'
+    - cron: '17 1 * * *'
+    - cron: '37 3 * * *'
   workflow_dispatch: # 수동 트리거
 
+# 같은 날 슬롯이 겹쳐 늦게 한꺼번에 시작해도 한 번에 하나만 돈다(뒤에 온 것은 guard 가 건너뜀)
+concurrency:
+  group: ai-pipeline
+  cancel-in-progress: false
+
 jobs:
+  guard:
+    name: 🛡️ 오늘 치 확인
+    runs-on: ubuntu-latest
+    outputs:
+      skip: ${{ steps.check.outputs.skip }}
+    steps:
+      - id: check
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          if [ "$EVENT" != "schedule" ]; then
+            echo "수동 실행 — 항상 진행"; echo "skip=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          DATE=$(TZ=Asia/Seoul date +%F)
+          have() {
+            curl -sf "$SUPABASE_URL/rest/v1/$1?select=date&date=eq.$DATE&limit=1" \
+              -H "apikey: $SUPABASE_KEY" -H "Authorization: Bearer $SUPABASE_KEY" | grep -q '"date"'
+          }
+          # 조회가 실패하면 have 가 거짓이 되어 그대로 진행한다(안 만드는 것보다 한 번 더 만드는 쪽이 안전)
+          if have card_news && have articles; then
+            echo "$DATE 치가 이미 있다 — 이번 실행은 건너뜀"; echo "skip=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "$DATE 치가 아직 없다 — 진행"; echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
   collect:
     name: 🔍 뉴스 수집
     runs-on: ubuntu-latest
+    needs: guard
+    if: needs.guard.outputs.skip != 'true'
     env:
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
       SUPABASE_KEY: ${{ secrets.SUPABASE_KEY }}
