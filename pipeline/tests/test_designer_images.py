@@ -105,6 +105,37 @@ class OpenAIFallbackTest(unittest.TestCase):
         self.assertIsNotNone(out)
         self.assertEqual(calls[-1], "gpt-image-7")
 
+    def test_safety_rejection_retries_once_with_neutral_prompt(self):
+        prompts = []
+
+        def behaviour(model):
+            return _ok(model)
+
+        mod, calls = _fake_openai(behaviour)
+        n = {"i": 0}
+        orig = mod.OpenAI
+
+        class Wrapped(orig):
+            def __init__(self, api_key=None):
+                super().__init__(api_key)
+                inner = self.images.generate
+
+                def gen(model, prompt=None, **kw):
+                    prompts.append(prompt)
+                    n["i"] += 1
+                    if n["i"] == 1:
+                        raise _Err("Error code: 400 - Your request was rejected by the safety system.", 400)
+                    return inner(model)
+                self.images.generate = gen
+
+        mod.OpenAI = Wrapped
+        with mock.patch.dict(sys.modules, {"openai": mod}):
+            out = self.d._generate_image_openai("risky prompt")
+        self.assertIsNotNone(out)
+        self.assertEqual(len(prompts), 2)
+        self.assertNotIn("risky", prompts[1])
+        self.assertEqual(self.d._openai_bad_models, set())
+
     def test_returns_none_when_nothing_works(self):
         def behaviour(model):
             raise _Err(f"The model '{model}' does not exist.", 404)

@@ -234,6 +234,7 @@ _OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 # GitHub Actions 변수/시크릿 OPENAI_IMAGE_MODEL 로 맨 앞에 끼워 넣을 수 있다(코드 수정 없이 모델 교체).
 _OPENAI_IMAGE_MODELS = ["gpt-image-2", "gpt-image-1.5", "gpt-image-1", "gpt-image-1-mini"]
 _openai_ok_model: str | None = None
+_SAFE_PROMPT = "Abstract minimalist geometric editorial illustration, no people, no text, no logos" + _IMAGE_STYLE_SUFFIX
 _openai_bad_models: set[str] = set()
 
 
@@ -306,6 +307,12 @@ def _generate_image_openai(prompt: str) -> bytes | None:
             print("    ✅ OpenAI 이미지 생성 성공")
             return image_bytes
         except Exception as e:
+            if "safety system" in str(e).lower() and full_prompt != _SAFE_PROMPT:
+                # 프롬프트가 안전 필터에 걸렸다 — 모델 탓이 아니다. 중립 프롬프트로 같은 모델에 한 번 더.
+                print(f"    ⚠️  OpenAI({model}) 안전 필터 거절 → 중립 프롬프트로 재시도")
+                full_prompt = _SAFE_PROMPT
+                tried.discard(model)
+                continue
             if _is_model_unavailable(e):
                 _openai_bad_models.add(model)
                 print(f"    ⚠️  OpenAI 모델 {model} 사용 불가 → 다음 후보: {str(e)[:120]}")
