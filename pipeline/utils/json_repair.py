@@ -26,6 +26,8 @@ def loads_lenient(text: str):
         if err.msg.startswith("Expecting ',' delimiter"):
             cut = len(body[:pos].rstrip())          # 직전 값 바로 뒤에 쉼표를 넣는다
             body = body[:cut] + "," + body[cut:]
+        elif err.msg.startswith("Illegal trailing comma") and body[pos:pos + 1] == ",":
+            body = body[:pos] + body[pos + 1:]      # Python 3.13+: 오류 위치가 쉼표 자체를 가리킨다
         elif err.msg.startswith(("Expecting property name", "Expecting value")):
             cut = len(body[:pos].rstrip())          # 끝 쉼표: ', }' / ', ]' → ' }' / ' ]'
             if cut and body[cut - 1] == ",":

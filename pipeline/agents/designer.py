@@ -57,7 +57,7 @@ _IMAGE_STYLE_SUFFIX = ", bright vivid colors, clean modern design, optimistic mo
 
 
 def run(brief: dict, writer_output: dict) -> list:
-    print("🎨 디자이너 에이전트 실행 중... (HF Flux → OpenAI → Supabase Storage)")
+    print("🎨 디자이너 에이전트 실행 중... (HF Flux → OpenAI 후보 모델 → PIL → Supabase Storage)")
 
     _KST = timezone(timedelta(hours=9))
     today = datetime.now(_KST).strftime("%Y-%m-%d")
@@ -170,12 +170,14 @@ Return ONLY a JSON array, no markdown:
 
 
 _HF_TOKENS = [k for k in [os.getenv("HF_TOKEN"), os.getenv("HF_TOKEN_2")] if k]
+_HF_DEAD = False  # 모델이 폐기(410/404)됐다고 확인되면 이번 실행에서는 더 두드리지 않는다
 
 
 def _generate_image_hf(prompt: str) -> bytes | None:
     """Hugging Face Inference API — FLUX.1-schnell → bytes 반환 (멀티키 failover)"""
+    global _HF_DEAD
     import requests as _req
-    if not _HF_TOKENS:
+    if not _HF_TOKENS or _HF_DEAD:
         return None
 
     full_prompt = prompt + _IMAGE_STYLE_SUFFIX
@@ -204,6 +206,11 @@ def _generate_image_hf(prompt: str) -> bytes | None:
                     reason = "크레딧 소진" if r.status_code == 402 else "권한 없음 (토큰에 Inference Provider 권한 필요)"
                     print(f"    ⚠️  HF {token_label} {reason} ({r.status_code}) — 다음 키 시도...")
                     break  # 재시도 무의미, 즉시 다음 토큰으로
+                if r.status_code in (404, 410):
+                    # 모델이 제공처에서 내려간 것 — 재시도·다음 키 모두 무의미. 이번 실행은 HF 를 건너뛴다.
+                    print(f"    ⚠️  HF 모델 사용 불가 ({r.status_code}): {r.text[:100]} — 이번 실행은 HF 건너뜀")
+                    _HF_DEAD = True
+                    return None
                 if r.status_code == 503:
                     print(f"    ⚠️  503 모델 로딩 중...")
                     continue
@@ -222,9 +229,35 @@ def _generate_image_hf(prompt: str) -> bytes | None:
 
 _OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
+# 이미지 모델 이름은 OpenAI 가 자주 바꾼다(gpt-image-1.5 는 하루아침에 사라졌다).
+# 하나에 매달리지 않고 후보를 순서대로 시도하며, 성공한 모델은 기억해 다음 이미지부터 바로 쓴다.
+# GitHub Actions 변수/시크릿 OPENAI_IMAGE_MODEL 로 맨 앞에 끼워 넣을 수 있다(코드 수정 없이 모델 교체).
+_OPENAI_IMAGE_MODELS = ["gpt-image-2", "gpt-image-1.5", "gpt-image-1", "gpt-image-1-mini"]
+_openai_ok_model: str | None = None
+_openai_bad_models: set[str] = set()
+
+
+def _is_model_unavailable(err: Exception) -> bool:
+    """'모델이 없다/권한이 없다' 류 오류 — 같은 모델로 다시 해봐야 소용없고 다음 후보로 넘어갈 신호."""
+    msg = str(err).lower()
+    status = getattr(err, "status_code", None)
+    return status in (403, 404) or any(
+        s in msg for s in ("does not exist", "model_not_found", "must be verified", "not have access", "deprecated")
+    )
+
+
+def _openai_model_candidates() -> list[str]:
+    """시도 순서: 직전 성공 모델 → 환경변수 지정 → 기본 후보. 막힌 것으로 확인된 모델은 제외."""
+    order: list[str] = []
+    for m in [_openai_ok_model, os.getenv("OPENAI_IMAGE_MODEL", "").strip(), *_OPENAI_IMAGE_MODELS]:
+        if m and m not in order and m not in _openai_bad_models:
+            order.append(m)
+    return order
+
 
 def _generate_image_openai(prompt: str) -> bytes | None:
-    """OpenAI gpt-image-1.5 (low 품질) — HF 실패 시 fallback, bytes 반환"""
+    """OpenAI 이미지(low 품질) — HF 실패 시 fallback, bytes 반환. 후보 모델을 차례로 시도."""
+    global _openai_ok_model
     if not _OPENAI_API_KEY:
         return None
 
@@ -233,28 +266,53 @@ def _generate_image_openai(prompt: str) -> bytes | None:
     try:
         import base64
         from openai import OpenAI
-
         client = OpenAI(api_key=_OPENAI_API_KEY)
-        response = client.images.generate(
-            model="gpt-image-1.5",
-            prompt=full_prompt,
-            size="1024x1024",
-            quality="low",
-            n=1,
-        )
-        b64 = response.data[0].b64_json
-        if not b64:
-            print("    ⚠️  OpenAI 응답에 이미지 데이터 없음")
-            return None
-        image_bytes = base64.b64decode(b64)
-        if len(image_bytes) < 1000:
-            print("    ⚠️  OpenAI 응답 크기 너무 작음")
-            return None
-        print("    ✅ OpenAI 이미지 생성 성공")
-        return image_bytes
     except Exception as e:
-        print(f"    ❌ OpenAI 이미지 오류: {e}")
+        print(f"    ❌ OpenAI 클라이언트 오류: {e}")
         return None
+
+    tried: set[str] = set()
+    discovered = False
+    while True:
+        candidates = [m for m in _openai_model_candidates() if m not in tried]
+        if not candidates and not discovered:
+            # 후보를 다 썼다 — 계정이 실제로 쓸 수 있는 gpt-image* 모델을 조회해 마지막으로 시도
+            discovered = True
+            try:
+                live = sorted(m.id for m in client.models.list() if m.id.startswith("gpt-image"))
+                print(f"    ℹ️  이 계정의 이미지 모델: {live or '없음'}")
+                candidates = [m for m in live if m not in tried and m not in _openai_bad_models]
+            except Exception as e:
+                print(f"    ⚠️  OpenAI 모델 목록 조회 실패: {e}")
+        if not candidates:
+            return None
+        model = candidates[0]
+        tried.add(model)
+        try:
+            response = client.images.generate(
+                model=model, prompt=full_prompt, size="1024x1024", quality="low", n=1,
+            )
+            b64 = response.data[0].b64_json
+            if not b64:
+                print(f"    ⚠️  OpenAI({model}) 응답에 이미지 데이터 없음")
+                continue
+            image_bytes = base64.b64decode(b64)
+            if len(image_bytes) < 1000:
+                print(f"    ⚠️  OpenAI({model}) 응답 크기 너무 작음")
+                continue
+            if _openai_ok_model != model:
+                print(f"    ✅ OpenAI 이미지 모델 확정: {model}")
+            _openai_ok_model = model
+            print("    ✅ OpenAI 이미지 생성 성공")
+            return image_bytes
+        except Exception as e:
+            if _is_model_unavailable(e):
+                _openai_bad_models.add(model)
+                print(f"    ⚠️  OpenAI 모델 {model} 사용 불가 → 다음 후보: {str(e)[:120]}")
+                continue
+            # 일시 오류(429·5xx·네트워크)는 모델 탓이 아니다 — 다른 모델로 바꾸지 말고 이번 이미지만 포기
+            print(f"    ❌ OpenAI({model}) 이미지 오류: {e}")
+            return None
 
 
 def _generate_image_pil_bytes(headline: str, card_index: int) -> bytes | None:
