@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { Bot, Clock, CheckCircle2, ArrowRight } from 'lucide-react'
 import type { NewsCard } from '@/lib/types'
 import { newsHref } from '@/lib/dates'
+import { SubscribeForm } from './SubscribeForm'
 
 function getTimeUntil0640KST(): { hours: number; minutes: number } | null {
   const parts = new Intl.DateTimeFormat('en-US', {
@@ -83,6 +84,14 @@ export function PreparingBanner({
           <ArrowRight size={12} strokeWidth={2} />
         </Link>
       </div>
+
+      <section className="mx-auto flex w-full max-w-2xl flex-col gap-4 border-t border-[var(--rule)] pt-6 text-left">
+        <p className="kicker">Subscribe</p>
+        <h2 className="ed-display text-[length:var(--fs-md)]">
+          준비되는 동안, 아침 메일로 먼저 받아볼래?
+        </h2>
+        <SubscribeForm />
+      </section>
 
       {rawNews.length > 0 && (
         <div>

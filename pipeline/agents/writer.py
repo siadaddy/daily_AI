@@ -16,6 +16,7 @@ SYSTEM = """
 - 짧은 문장이랑 긴 문장 섞어서 리듬감 줘. 단조롭게 쭉 이어지면 지루함.
 - 보고서처럼 딱딱하게 쓰면 안 돼. 레이블 달지 마.
 - 한국어와 영어만. 독일어(geben, aber 등)·베트남어·기타 외국어 단어 절대 금지.
+- 팩트 엄수: 원문·실제 사실에 없는 숫자·주가·목표주가·시가총액·순위를 지어내지 마. 앤트로픽·오픈AI 같은 비상장사에 주가·목표주가를 붙이지 마. 모르는 수치는 빼는 게 낫다.
 - "BMW 딜러에서 일하는 나" 같은 페르소나 직접 언급 금지. 느낌으로만 드러나게.
 - 이모지 1~2개만. 많으면 가벼워 보임.
 """
@@ -60,6 +61,48 @@ _SENT_STOP = {
 _TOPIC_STOP = {
     "을","를","이","가","의","은","는","에","도","와","과","로","으로","그","및","등","관련",
 }
+
+# ── 같은 날 글 간 반복(비유·상투 문장) 차단 ─────────────────────────
+_CROSS_STOP = _SENT_STOP | {
+    "그런데", "하지만", "그리고", "그래서", "때문에", "진짜", "정말", "완전",
+    "너무", "아주", "매우", "다시", "지금", "오늘", "이번", "우리", "내가",
+    "근데", "뭔가", "어떤", "무슨", "이제", "결국", "과연", "물론", "사실",
+    "보면", "봐야", "거야", "건데", "정도", "만큼", "보다", "처럼", "같은",
+    "듯이", "마냥", "이런", "그런", "저런", "한번",
+}
+
+_JOSA_SUFFIXES = (
+    "으로는", "으로", "에서는", "에서", "에게", "까지", "부터", "처럼",
+    "보다", "만큼", "을", "를", "이", "가", "은", "는", "에", "도",
+    "와", "과", "로", "의", "만",
+)
+
+# ── 팩트 가드: 원문에 없는 수치·비상장사 주가 서술 차단 ─────────────
+_PRIVATE_COMPANIES = (
+    "앤트로픽", "앤스로픽", "anthropic", "오픈ai", "오픈에이아이", "openai",
+    "xai", "미스트랄", "mistral", "퍼플렉시티", "perplexity", "스페이스x",
+    "spacex", "바이트댄스", "bytedance", "코헤어", "cohere",
+)
+
+_LISTED_STOCK_TERMS = (
+    "목표주가", "목표 주가", "목표가", "주가", "시가총액", "시총",
+    "공모가", "주당", "상장사", "티커", "종목코드",
+)
+
+FACT_RULES = (
+    "\n[팩트 엄수 — 하나라도 어기면 실패]\n"
+    "- 숫자·기업명·날짜·비율은 위 '실제 사실/참고할 실제 사실'에 적힌 것만 쓴다. 없는 수치는 계산·추정해서 새로 만들지 마.\n"
+    "- '목표주가', '주가', '시가총액', '공모가'는 원문에 그대로 있을 때만 쓴다.\n"
+    "- 앤트로픽·오픈AI·xAI·미스트랄 같은 비상장사는 주가·목표주가·시가총액이 없다. 상장사처럼 서술하지 마.\n"
+    "- 원문에 없는 전망·목표가는 '목표주가 300달러'처럼 사실인 척 쓰지 말고, 빼거나 '공개되지 않았다'고 쓴다.\n"
+)
+
+_MONEY_CLAIM_RE = re.compile(
+    r'(\d[\d,]*(?:\.\d+)?)\s*(%|퍼센트|달러|원|엔|유로|위안|억|조)'
+)
+_STOCK_CLAIM_RE = re.compile(
+    r'(목표\s*주가|목표가|주가|시가총액|시총|공모가)[^.\n]{0,15}?(\d[\d,]*(?:\.\d+)?)'
+)
 
 _PROPER_NOUNS = {
     "앤스로픽":  "앤트로픽",
@@ -119,6 +162,153 @@ def _detect_repetition(text: str) -> list:
             if overlap >= 0.70:
                 pairs.append((sents[i][:40], sents[j][:40], round(overlap, 2)))
     return pairs
+
+
+def _cross_token(t: str) -> str:
+    t = re.sub(r'[^\w]', '', t)
+    for suf in _JOSA_SUFFIXES:
+        if len(t) > len(suf) + 1 and t.endswith(suf):
+            return t[:-len(suf)]
+    return t
+
+
+def _cross_tokens(text: str) -> list:
+    out = []
+    for raw in re.sub(r'[^\w\s]', ' ', text).split():
+        tok = _cross_token(raw)
+        if len(tok) > 1 and tok not in _CROSS_STOP and tok not in _SENT_STOP:
+            out.append(tok)
+    return out
+
+
+def _split_sentences(text: str, min_len: int = 10) -> list:
+    body = re.sub(r'#[가-힣A-Za-z0-9_]+', '', text)
+    body = re.sub(r'##[^\n]*', '', body)
+    raw = re.split(r'(?<=[다야요죠])\.\s+|(?<=[!?])\s+|(?<=\.)\s+|\n+', body)
+    return [s.strip() for s in raw if len(s.strip()) >= min_len]
+
+
+def _shared_ngrams(a: list, b: list, n: int = 2) -> list:
+    if len(a) < n or len(b) < n:
+        return []
+    grams_a = {" ".join(a[i:i + n]) for i in range(len(a) - n + 1)}
+    hits = []
+    for i in range(len(b) - n + 1):
+        gram_tokens = b[i:i + n]
+        gram = " ".join(gram_tokens)
+        if gram in grams_a and sum(len(w) for w in gram_tokens) >= 4 and gram not in hits:
+            hits.append(gram)
+    return hits
+
+
+def _detect_cross_repetition(text: str, prior_texts: list | None) -> list:
+    """당일 다른 글(카드·블로그·기존 발행분)과 겹치는 문장·비유 탐지.
+
+    문장 내용어 겹침이 60% 이상이거나, 내용어 2-gram을 2개 이상(또는 3-gram을)
+    공유하면 반복으로 본다. 'AI 시장' 같은 우연한 한 쌍의 상투어로 오탐하지 않기 위해서다.
+    반환: [(현재 문장, 앞 문장, 겹침, 공유구), ...]
+    """
+    if not prior_texts:
+        return []
+    prior_sents = []
+    for p in prior_texts:
+        if not p:
+            continue
+        prior_sents.extend(_split_sentences(str(p), min_len=8))
+    if not prior_sents:
+        return []
+
+    prior_tokens = [_cross_tokens(s) for s in prior_sents]
+    hits, seen = [], set()
+    for sent in _split_sentences(text, min_len=8):
+        toks = _cross_tokens(sent)
+        if not toks:
+            continue
+        tok_set = set(toks)
+        for prev, ptoks in zip(prior_sents, prior_tokens):
+            if not ptoks:
+                continue
+            overlap = len(tok_set & set(ptoks)) / min(len(tok_set), len(set(ptoks)))
+            shared2 = _shared_ngrams(toks, ptoks, 2)
+            shared3 = _shared_ngrams(toks, ptoks, 3)
+            if overlap >= 0.6 or len(shared2) >= 2 or shared3:
+                key = (sent[:40], prev[:40])
+                if key not in seen:
+                    seen.add(key)
+                    phrase = " / ".join((shared3 or shared2)[:2])
+                    hits.append((sent[:60], prev[:60], round(overlap, 2), phrase))
+                break
+    return hits
+
+
+def _numbers_in(text: str) -> set:
+    return {m.replace(",", "") for m in re.findall(r'\d[\d,]*(?:\.\d+)?', text or "")}
+
+
+def _fact_issues(text: str, source_facts: str = "") -> list:
+    """원문(source_facts)에 없는 수치·비상장사 주가 서술을 잡아낸다."""
+    issues: list = []
+    body = re.sub(r'#[가-힣A-Za-z0-9_]+', '', text)
+    body = re.sub(r'##[^\n]*', '', body)
+    facts = str(source_facts or "")
+    fact_nums = _numbers_in(facts)
+
+    # 1) 비상장사에 주가·목표주가·시가총액 같은 상장사 용어를 붙인 경우
+    for sent in _split_sentences(body, min_len=5) or [body]:
+        s_low = sent.lower()
+        if not any(c in s_low for c in _PRIVATE_COMPANIES):
+            continue
+        has_stock_term = any(t in s_low for t in _LISTED_STOCK_TERMS)
+        street_price = "월가" in s_low and bool(re.search(r'\d[\d,]*\s*(?:달러|원)', s_low))
+        if has_stock_term or street_price:
+            issues.append(f"비상장사 주가·목표주가 서술: '{sent.strip()[:45]}'")
+            break
+
+    # 2) 목표주가·주가·시가총액에 붙은 숫자가 원문에 없는 경우
+    if facts.strip():
+        for m in _STOCK_CLAIM_RE.finditer(body):
+            num = m.group(2).replace(",", "")
+            if num not in fact_nums:
+                issues.append(f"원문에 없는 주가·목표주가 수치: '{m.group(0).strip()[:35]}'")
+                break
+
+        # 3) 금액·비율 수치가 원문에 없는 경우
+        for m in _MONEY_CLAIM_RE.finditer(body):
+            num = m.group(1).replace(",", "")
+            if num not in fact_nums:
+                issues.append(f"원문에 없는 수치: '{m.group(0).strip()}'")
+                break
+    return issues
+
+
+def _prior_sentence_note(prior_texts: list | None, limit: int = 12) -> str:
+    """당일 이미 쓴 문장·비유 목록을 프롬프트용 회피 목록으로 만든다."""
+    if not prior_texts:
+        return ""
+    sents, seen = [], set()
+    for t in prior_texts:
+        for s in _split_sentences(str(t or ""), min_len=10):
+            s = s.strip()
+            if not s or s in seen:
+                continue
+            seen.add(s)
+            sents.append(s[:80])
+    if not sents:
+        return ""
+    similes = [s for s in sents if any(k in s for k in ("처럼", "같은", "듯", "마냥", "양"))]
+    others = [s for s in sents if s not in similes]
+    picked = []
+    for s in similes[:6] + others[-(limit - min(len(similes), 6)):]:
+        if s not in picked:
+            picked.append(s)
+    picked = picked[:limit]
+    if not picked:
+        return ""
+    return (
+        "\n⚠️ 오늘 다른 글에서 이미 쓴 문장·비유 — 절대 재사용 금지 (표현만 바꿔 쓰는 것도 금지):\n"
+        + "\n".join(f'  - "{s}"' for s in picked)
+        + "\n"
+    )
 
 
 def _topic_overlap(a: str, b: str) -> float:
@@ -215,6 +405,8 @@ def quality_check(
     headline: str = "",
     check_repetition: bool = False,
     prior_intros: list | None = None,
+    prior_texts: list | None = None,
+    source_facts: str = "",
 ) -> dict:
     issues, hints = [], []
 
@@ -259,6 +451,25 @@ def quality_check(
                 " 각 문장은 새로운 정보를 담아야 해."
             )
 
+    if prior_texts:
+        cross = _detect_cross_repetition(text, prior_texts)
+        if cross:
+            previews = "; ".join(f"'{c[0][:28]}' ↔ '{c[1][:28]}'" for c in cross[:3])
+            issues.append(f"당일 글 간 반복 {len(cross)}건")
+            hints.append(
+                "⚠️ 오늘 다른 글에서 이미 쓴 문장·비유와 겹침: " + previews + "\n"
+                "   같은 비유·상투 표현은 표현을 살짝 바꿔도 재사용 금지. 완전히 다른 비유와 문장으로 다시 써."
+            )
+
+    fact_issues = _fact_issues(text, source_facts)
+    if fact_issues:
+        issues.append(f"팩트 경고: {fact_issues}")
+        hints.append(
+            "⚠️ 팩트 위반: " + "; ".join(fact_issues) + "\n"
+            "   위 '실제 사실'에 없는 수치·주가·목표주가·시가총액은 삭제하고, 비상장사(앤트로픽·오픈AI 등)는 "
+            "상장사처럼 주가를 쓰지 마. 원문에 있는 사실만으로 다시 써."
+        )
+
     return {
         "passed": len(issues) == 0,
         "issues": issues,
@@ -291,6 +502,8 @@ def _generate_with_quality(
     is_blog: bool = False,
     check_repetition: bool = False,
     prior_intros: list | None = None,
+    prior_texts: list | None = None,
+    source_facts: str = "",
     max_retries: int = 2,
 ) -> tuple:
     def _autofix(t: str) -> str:
@@ -306,7 +519,10 @@ def _generate_with_quality(
     if is_blog:
         text = _ensure_complete(text, prompt)
     text = _autofix(text)
-    result = quality_check(text, headline, check_repetition=check_repetition, prior_intros=prior_intros)
+    result = quality_check(
+        text, headline, check_repetition=check_repetition,
+        prior_intros=prior_intros, prior_texts=prior_texts, source_facts=source_facts,
+    )
 
     if result["passed"]:
         return text, 0, []
@@ -326,7 +542,10 @@ def _generate_with_quality(
         if is_blog:
             text = _ensure_complete(text, new_prompt)
         text = _autofix(text)
-        result = quality_check(text, headline, check_repetition=check_repetition, prior_intros=prior_intros)
+        result = quality_check(
+            text, headline, check_repetition=check_repetition,
+            prior_intros=prior_intros, prior_texts=prior_texts, source_facts=source_facts,
+        )
         if result["passed"]:
             print(f"  ✅ [{label}] {attempt}회 재생성 후 품질 통과")
             return text, attempt, all_issues
@@ -336,7 +555,7 @@ def _generate_with_quality(
     return text, max_retries, all_issues
 
 
-def run(brief: dict) -> dict:
+def run(brief: dict, prior_texts: list | None = None) -> dict:
     print("✍️  작가 에이전트 실행 중...")
     quality_log = []
 
@@ -349,7 +568,16 @@ def run(brief: dict) -> dict:
     adaptive_hints = (writer_hints + "\n" + adaptive_hints).strip() if writer_hints else adaptive_hints
 
     captions = []
+    # 같은 날 이미 발행된 글(재실행 포함) + 이번 실행에서 쓴 글을 모두 모아
+    # 카드 간·카드↔블로그 간 문장·비유 중복을 막는다.
+    day_texts: list = [str(t) for t in (prior_texts or []) if str(t or "").strip()]
+    if day_texts:
+        print(f"  🔁 오늘 기존 글 {len(day_texts)}건 로드 — 문장·비유 중복 회피")
     prior_intros: list[str] = []
+    for t in day_texts:
+        first = _get_first_sentence(t)
+        if first and first not in prior_intros:
+            prior_intros.append(first)
 
     for i, item in enumerate(brief["instagram"]):
         label = f"카드{i + 1}"
@@ -377,11 +605,13 @@ def run(brief: dict) -> dict:
         else:
             insight_note = "\n💡 시아아빠 한 줄은 반드시 직접 뽑을 것 — 독자가 이 뉴스를 읽고 당장 뭘 해야 하거나 어떻게 생각이 바뀌어야 하는지 날카롭게 1문장.\n"
 
+        prior_text_note = _prior_sentence_note(day_texts)
+
         prompt = f"""인스타그램 카드뉴스 캡션 써줘. 주제: "{item['headline']}"
-{facts_note}{insight_note}
+{facts_note}{FACT_RULES}{insight_note}
 각도: {item['angle']}
 톤: {item['tone']}
-{prior_intro_note}{adaptive_hints}
+{prior_intro_note}{prior_text_note}{adaptive_hints}
 [글 구조 — 레이블 없이 내용만 바로 써]
 ① 이모지 1개 + 스크롤 멈추게 하는 첫 문장 (한 줄). 이모지 없으면 실패.
   - 솔직한 반응·반전 사실·짧은 팩트로 시작. 질문으로만 시작하지 마.
@@ -418,6 +648,8 @@ def run(brief: dict) -> dict:
             prompt, item["headline"], label,
             max_tokens=1200, temperature=0.7,
             prior_intros=prior_intros if prior_intros else None,
+            prior_texts=day_texts or None,
+            source_facts=source_facts,
         )
         quality_log.append((label, retries, issues))
 
@@ -446,6 +678,7 @@ def run(brief: dict) -> dict:
         first = _get_first_sentence(caption)
         if first:
             prior_intros.append(first)
+        day_texts.append(caption)
 
         for prev in captions:
             overlap = _topic_overlap(item["headline"], prev["headline"])
@@ -478,7 +711,7 @@ def run(brief: dict) -> dict:
     )
 
     blog_prompt = f"""오늘 뉴스 중에 "{b['title']}" 얘기가 있었어.
-{facts_block}{adaptive_hints}
+{facts_block}{FACT_RULES}{_prior_sentence_note(day_texts)}{adaptive_hints}
 이걸 주제로 블로그 글 한 편 써줘.
 
 핵심 포인트: {', '.join(b['main_points'])}
@@ -527,6 +760,8 @@ def run(brief: dict) -> dict:
             blog_prompt, b["title"], "블로그",
             max_tokens=2000, temperature=0.88,
             is_blog=True, check_repetition=True,
+            prior_texts=day_texts or None,
+            source_facts=blog_source_facts,
         )
         quality_log.append(("블로그", retries, issues))
         print(f"  ✅ 블로그 아티클 완성 ({len(article)}자, 재생성 {retries}회)")
