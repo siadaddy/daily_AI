@@ -7,7 +7,7 @@ source_paths:
   - pipeline/agents/music_curator.py
   - pipeline/agents/supabase_logger.py
 tags: [pipeline, agents]
-last_reviewed: 2026-09-04
+last_reviewed: 2026-12-20
 status: 확인됨
 related:
   - "[[pipeline-개요]]"
@@ -33,9 +33,14 @@ related:
 블랙리스트 위반을 학습 이슈로 추적한다.
 
 ## designer.py
-카드뉴스 이미지 5장 생성 → Supabase Storage 업로드. 시스템 프롬프트가 "밝고 현대적인 뉴스
-인포그래픽" 스타일(Bloomberg/Wired/The Economist풍)을 지정하며 어두운 하늘/폭발/참혹한 이미지를
-명시적으로 금지한다. 영어 프롬프트, 70단어 이내로 제한.
+카드뉴스 이미지 5장 생성 → Supabase Storage 업로드. 시스템 프롬프트가 사이트의 **Editorial Dark**
+디자인에 맞는 차분한 다크 에디토리얼 매거진 화보 스타일(짙은 차콜·미드나잇 네이비 바탕, 매트
+인쇄 질감, 따뜻한 아이보리 하이라이트에 앰버·잉크 레드·잉크 블루·에메랄드 절제된 포인트;
+The Economist / Monocle / Wired 커버 일러스트풍)을 지정한다. 5장이 "빛나는 회로·도시"
+클리셰로 겹치지 않도록 카드마다 다른 구도(매크로 오브젝트 클로즈업, 건축/공간 구성, 미니멀
+아이소메트릭 디오라마, 추상 기하 은유, 스튜디오·자연광 정물)를 돌아가며 쓰도록 지시하고,
+네온 글로우·쨍한 색·폭발/참혹한 장면은 금지한다. 텍스트·로고·워터마크 금지, 영어 프롬프트,
+70단어 이내로 제한. HF FLUX → OpenAI → PIL(같은 다크 에디토리얼 팔레트) 순 폴백.
 
 ## music_curator.py
 장르별 플레이리스트를 큐레이션해 **Supabase**(`card_news`와 마찬가지로 `agent_memories`,

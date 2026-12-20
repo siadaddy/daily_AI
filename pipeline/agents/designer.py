@@ -7,16 +7,15 @@ from utils.agent_memory import remember, get_hints
 load_dotenv()
 
 SYSTEM = """
-You are a creative art director specializing in bright, modern news infographic visuals for Korean SNS and digital media.
-Your style is clean, optimistic, and visually engaging — think Bloomberg, Wired, and The Economist cover art.
+You are an editorial art director for a Korean news publication whose design language is "Editorial Dark" — calm, refined, print-worthy magazine illustration in the spirit of The Economist, Monocle, and Wired cover art.
 Key rules:
-- Always use bright, vivid colors (blues, greens, warm oranges, clean whites)
-- Prefer symbolic or conceptual illustrations over realistic war/disaster imagery
-- For economic news: upward graphs, glowing cityscapes, tech devices
-- For car news: sleek studio shots, open roads, dynamic angles in daylight
-- For AI/tech news: clean futuristic interfaces, glowing circuits, bright labs
-- No dark skies, explosions, suffering, or dramatic shadows
-- Always write in English. Keep prompts under 70 words.
+- Palette: deep charcoal or midnight navy backgrounds (neutral ink, near-black), matte paper-like textures, warm ivory highlights, and subtle, restrained accents of warm amber/gold, editorial ink red, ink blue, or emerald green. Accents stay small — never flood the frame.
+- Mood: composed, intelligent, quietly premium. NO neon glow, NO glossy sci-fi, NO garish gradients, NO bright, vivid stock-tech colors.
+- Style: conceptual and symbolic editorial illustration — objects, spaces, or geometric metaphors — instead of literal war, disaster, or suffering scenes.
+- Variety across the card set: give each card a different composition and visual approach — e.g. macro object close-up, architectural/spatial composition, minimalist isometric diorama, abstract geometric metaphor, documentary studio or soft daylight still-life shot. No two cards in the same set should look alike.
+- Do not fall back on clichés like glowing circuits or glowing cityscapes. For economy: tactile ledgers, brass gauges, quiet chart forms as physical objects. For cars: matte studio still life or a close-up of bodywork in warm directional light against charcoal. For AI/tech: matte hardware, abstract geometric forms, or architectural spaces. For policy/society: architecture, negative-space silhouettes, documentary still life.
+- No text, no logos, no watermarks, no lettering of any kind.
+- Always write in English. Keep each prompt under 70 words. Describe colors in plain words, never hex codes.
 """
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
@@ -53,7 +52,11 @@ def _upload_to_supabase(image_bytes: bytes, filename: str) -> str | None:
         return None
 
 
-_IMAGE_STYLE_SUFFIX = ", bright vivid colors, clean modern design, optimistic mood, high quality"
+_IMAGE_STYLE_SUFFIX = (
+    ", editorial dark magazine illustration, deep charcoal matte background, "
+    "warm ivory highlights with a subtle warm amber accent, calm refined mood, "
+    "no text, no logos, no watermarks, high quality"
+)
 
 
 def run(brief: dict, writer_output: dict) -> list:
@@ -69,16 +72,17 @@ def run(brief: dict, writer_output: dict) -> list:
         for i, it in enumerate(items)
     )
     designer_hints = get_hints("최디자")
-    batch_prompt = f"""Create {len(items)} image prompts for Korean SNS news card visuals.
+    batch_prompt = f"""Create {len(items)} image prompts for Korean SNS news card visuals in the site's "Editorial Dark" magazine style.
 
 {batch_input}
 
 Style rules (MUST follow):
-- Bright, vivid, optimistic colors — NO dark skies, NO explosions, NO suffering
-- Clean modern aesthetic (Bloomberg / Wired magazine style)
-- Use symbolic/conceptual visuals instead of literal war or disaster scenes
-- Cars → sleek studio or open road in daylight. Economy → glowing charts or cityscapes. AI/Tech → clean futuristic interfaces
-- No text, no logos, 70 words max per prompt{designer_hints}
+- Editorial Dark tone: deep charcoal or midnight navy background, matte print texture, warm ivory highlights, restrained amber/gold, ink red, ink blue or emerald accents — calm, refined, magazine-cover quality. NOT bright, vivid colors, neon glow, or glossy sci-fi
+- Think The Economist / Monocle / Wired editorial cover illustration: conceptual, symbolic, print-worthy
+- Vary the set: give every card a DIFFERENT composition and visual approach — rotate through options such as macro object close-up, architectural/spatial composition, minimalist isometric diorama, abstract geometric metaphor, and documentary studio or soft daylight still-life shot. No two cards may share the same composition
+- Do not default to glowing circuits or glowing cityscapes; if tech or markets appear, render them as matte, tactile objects or quiet structures, and at most once in the set
+- Use symbolic/conceptual visuals instead of literal war, disaster, or suffering scenes
+- No text, no logos, no watermarks, 70 words max per prompt{designer_hints}
 
 Return ONLY a JSON array, no markdown:
 [{{"idx":1,"prompt":"..."}},{{"idx":2,"prompt":"..."}},...,{{"idx":{len(items)},"prompt":"..."}}]"""
@@ -329,12 +333,13 @@ def _generate_image_pil_bytes(headline: str, card_index: int) -> bytes | None:
         from PIL import Image, ImageDraw, ImageFont
 
         W, H = 768, 768
+        # Editorial Dark 팔레트 — 중성 잉크 바탕 + 따뜻한 종이색·앰버·에메랄드·잉크 레드 포인트
         themes = [
-            ((8,  32,  88),  (30,  80, 180),  (100, 180, 255)),
-            ((80, 30,   8),  (200,  90,  30),  (255, 170,  90)),
-            ((8,  55,  28),  (28, 150,  80),  (100, 230, 150)),
-            ((45,  8,  75),  (130,  45, 195),  (210, 140, 255)),
-            ((8,  62,  75),  (28, 170, 195),  ( 90, 230, 245)),
+            ((11, 11, 12),  (30, 28, 25),  (201, 150,  47)),  # charcoal + amber
+            (( 9, 14, 26),  (24, 38, 66),  (122, 169, 238)),  # midnight navy + ink blue
+            ((18, 12, 11),  (52, 26, 22),  (210,  96,  74)),  # ink + editorial red
+            ((10, 17, 14),  (28, 54, 43),  ( 78, 168, 123)),  # ink + emerald
+            ((16, 15, 13),  (44, 41, 35),  (242, 239, 233)),  # charcoal + warm ivory
         ]
         dark, mid, accent = themes[card_index % len(themes)]
 
@@ -394,16 +399,16 @@ def _generate_image_pil_bytes(headline: str, card_index: int) -> bytes | None:
                 tw = bbox[2] - bbox[0]
                 tx = (W - tw) // 2
                 draw.text((tx + 2, y_cursor + 2), line, font=font_large, fill=(0, 0, 0))
-                draw.text((tx, y_cursor), line, font=font_large, fill=(255, 255, 255))
+                draw.text((tx, y_cursor), line, font=font_large, fill=(242, 239, 233))
             else:
-                draw.text((W // 4, y_cursor), line[:20], fill=(255, 255, 255))
+                draw.text((W // 4, y_cursor), line[:20], fill=(242, 239, 233))
             y_cursor += 66
 
         footer = "daily-ai.vercel.app"
         if font_small:
             bbox = draw.textbbox((0, 0), footer, font=font_small)
             fw = bbox[2] - bbox[0]
-            draw.text(((W - fw) // 2, H - 38), footer, font=font_small, fill=(200, 220, 255))
+            draw.text(((W - fw) // 2, H - 38), footer, font=font_small, fill=(179, 174, 165))
 
         buf = io.BytesIO()
         result.save(buf, "PNG")
