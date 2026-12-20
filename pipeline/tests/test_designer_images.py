@@ -3,6 +3,7 @@
 실제 OpenAI/HF 를 부르지 않는다: 가짜 openai 모듈과 가짜 requests 를 주입한다.
 """
 import base64
+import json
 import os
 import sys
 import types
@@ -164,6 +165,202 @@ class HFDeadTest(unittest.TestCase):
             sleep.assert_not_called()                    # 예전: 30·60초 대기
             self.assertIsNone(self.d._generate_image_hf("p"))
             self.assertEqual(fake.post.call_count, 1)   # 두 번째 이미지는 아예 요청하지 않는다
+
+
+class EditorialDarkPromptTest(unittest.TestCase):
+    """프롬프트가 사이트의 Editorial Dark 톤과 카드별 구도 다양화 규칙을 지키는지."""
+
+    def setUp(self):
+        os.environ.setdefault("GEMINI_API_KEY", "x")
+        from agents import designer
+        self.d = designer
+
+    def test_system_prompt_describes_editorial_dark_tone(self):
+        system = self.d.SYSTEM.lower()
+        for phrase in (
+            "editorial dark", "charcoal", "midnight navy", "matte",
+            "ivory", "amber", "emerald", "economist", "monocle", "wired",
+        ):
+            self.assertIn(phrase, system)
+        self.assertIn("no text, no logos, no watermarks", system)
+        self.assertIn("under 70 words", system)
+        # 예전의 밝고 쨍한 클리셰 지시가 남아 있으면 안 된다
+        self.assertNotIn("bright, vivid colors", system)
+        self.assertNotIn("clean whites", system)
+        self.assertNotIn("upward graphs", system)
+
+    def test_system_prompt_requires_varied_compositions(self):
+        system = self.d.SYSTEM.lower()
+        for approach in (
+            "macro object close-up", "architectural", "isometric",
+            "abstract geometric", "studio",
+        ):
+            self.assertIn(approach, system)
+        self.assertIn("different composition", system)
+
+    def test_style_suffix_is_editorial_dark_and_safe(self):
+        suffix = self.d._IMAGE_STYLE_SUFFIX.lower()
+        self.assertIn("editorial dark", suffix)
+        self.assertIn("charcoal", suffix)
+        self.assertIn("no text", suffix)
+        self.assertIn("no logos", suffix)
+        self.assertIn("no watermarks", suffix)
+        self.assertNotIn("bright vivid", suffix)
+        self.assertNotIn("optimistic", suffix)
+        # 안전 필터 재시도용 중립 프롬프트도 같은 톤을 이어받는다
+        self.assertIn("editorial dark", self.d._SAFE_PROMPT.lower())
+
+    def _run_designer(self, hf=None, openai=None, pil=None):
+        """run()을 네트워크·DB 없이 실행하고 ask_gemini 호출과 결과를 돌려준다."""
+        brief = {
+            "instagram": [
+                {"headline": f"헤드라인 {i}", "angle": f"각도 {i}", "tone": f"톤 {i}"}
+                for i in range(1, 6)
+            ]
+        }
+        calls = []
+        prompts_json = json.dumps(
+            [{"idx": i, "prompt": f"editorial prompt {i}"} for i in range(1, 6)],
+            ensure_ascii=False,
+        )
+
+        def fake_ask(prompt, system="", **kw):
+            calls.append({"prompt": prompt, "system": system})
+            if len(calls) == 1:
+                return prompts_json
+            raise RuntimeError("자기 반성 호출은 이 테스트 범위 밖")
+
+        d = self.d
+        hf_mock = mock.Mock(return_value=b"H" * 2000) if hf is None else hf
+        openai_mock = mock.Mock(return_value=b"O" * 2000) if openai is None else openai
+        pil_mock = mock.Mock(return_value=b"P" * 2000) if pil is None else pil
+
+        with mock.patch.object(d, "ask_gemini", side_effect=fake_ask), \
+                mock.patch.object(d, "get_hints", return_value="\n[학습힌트] 테스트"), \
+                mock.patch.object(d, "remember"), \
+                mock.patch.object(d, "_generate_image_hf", hf_mock), \
+                mock.patch.object(d, "_generate_image_openai", openai_mock), \
+                mock.patch.object(d, "_generate_image_pil_bytes", pil_mock), \
+                mock.patch.object(d, "_upload_to_supabase", return_value="https://example.test/img.png"):
+            images = d.run(brief, writer_output={})
+        return images, calls, hf_mock, openai_mock, pil_mock
+
+    def test_batch_prompt_carries_editorial_rules_and_json_contract(self):
+        images, calls, *_ = self._run_designer()
+        self.assertEqual(len(images), 5)
+        self.assertTrue(all(img["success"] for img in images))
+        self.assertEqual([img["prompt"] for img in images],
+                         [f"editorial prompt {i}" for i in range(1, 6)])
+
+        self.assertEqual(calls[0]["system"], self.d.SYSTEM)
+        prompt = calls[0]["prompt"]
+        self.assertIn("Editorial Dark", prompt)
+        self.assertIn("charcoal", prompt)
+        self.assertIn("Economist", prompt)
+        self.assertIn("glowing circuits", prompt)  # 쓰지 말라고 명시
+        for approach in ("macro object close-up", "architectural", "isometric",
+                         "abstract geometric", "studio"):
+            self.assertIn(approach, prompt)
+        self.assertIn("No text, no logos, no watermarks, 70 words max per prompt", prompt)
+        self.assertIn("[학습힌트] 테스트", prompt)
+        self.assertIn('Return ONLY a JSON array, no markdown', prompt)
+        self.assertIn('"idx":1', prompt)
+        for i in range(1, 6):
+            self.assertIn(f"headline: 헤드라인 {i}", prompt)
+        # 예전의 쨍한 색 지시는 사라져야 한다
+        self.assertNotIn("Bright, vivid, optimistic colors", prompt)
+
+    def test_hf_success_keeps_openai_and_pil_untried(self):
+        images, _, hf_mock, openai_mock, pil_mock = self._run_designer()
+        self.assertEqual(hf_mock.call_count, 5)
+        openai_mock.assert_not_called()
+        pil_mock.assert_not_called()
+        self.assertEqual(hf_mock.call_args_list[0].args[0], "editorial prompt 1")
+        self.assertEqual([img["url"] for img in images], ["https://example.test/img.png"] * 5)
+
+    def test_fallback_chain_hf_to_openai_to_pil_stays_intact(self):
+        brief = {"instagram": [{"headline": "폴백 카드", "angle": "각도", "tone": "톤"}]}
+        d = self.d
+        prompts_json = json.dumps([{"idx": 1, "prompt": "fallback prompt"}])
+
+        def fake_ask(prompt, system="", **kw):
+            if prompt.startswith("Create 1 image prompts"):
+                return prompts_json
+            raise RuntimeError("stop")
+
+        hf = mock.Mock(return_value=None)
+        openai = mock.Mock(return_value=None)
+        pil = mock.Mock(return_value=b"P" * 2000)
+        upload = mock.Mock(return_value="https://example.test/pil.png")
+        with mock.patch.object(d, "ask_gemini", side_effect=fake_ask), \
+                mock.patch.object(d, "get_hints", return_value=""), \
+                mock.patch.object(d, "remember"), \
+                mock.patch.object(d, "_generate_image_hf", hf), \
+                mock.patch.object(d, "_generate_image_openai", openai), \
+                mock.patch.object(d, "_generate_image_pil_bytes", pil), \
+                mock.patch.object(d, "_upload_to_supabase", upload):
+            images = d.run(brief, writer_output={})
+
+        hf.assert_called_once_with("fallback prompt")
+        openai.assert_called_once_with("fallback prompt")
+        pil.assert_called_once_with("폴백 카드", 0)
+        upload.assert_called_once()
+        self.assertTrue(images[0]["success"])
+        self.assertEqual(images[0]["url"], "https://example.test/pil.png")
+
+
+class EditorialDarkSuffixAtRenderTest(unittest.TestCase):
+    """실제 생성 요청(HF/OpenAI) 프롬프트 끝에 다크 에디토리얼 접미사가 붙는지."""
+
+    def setUp(self):
+        os.environ.setdefault("GEMINI_API_KEY", "x")
+        from agents import designer
+        self.d = designer
+
+    def test_hf_request_appends_editorial_suffix(self):
+        self.d._HF_TOKENS = ["hf_a"]
+        self.d._HF_DEAD = False
+        captured = {}
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            captured["inputs"] = json["inputs"]
+            return types.SimpleNamespace(status_code=200, content=b"x" * 2000)
+
+        fake = types.ModuleType("requests")
+        fake.post = fake_post
+        with mock.patch.dict(sys.modules, {"requests": fake}):
+            out = self.d._generate_image_hf("a quiet still life")
+        self.assertIsNotNone(out)
+        self.assertEqual(captured["inputs"], "a quiet still life" + self.d._IMAGE_STYLE_SUFFIX)
+        self.assertIn("editorial dark", captured["inputs"].lower())
+
+    def test_openai_request_appends_editorial_suffix(self):
+        self.d._OPENAI_API_KEY = "sk-test"
+        self.d._openai_ok_model = None
+        self.d._openai_bad_models.clear()
+
+        seen = []
+
+        class _Images:
+            def generate(self, model, prompt=None, **kw):
+                seen.append(prompt)
+                return types.SimpleNamespace(data=[types.SimpleNamespace(b64_json=PNG)])
+
+        class _Models:
+            def list(self):
+                return []
+
+        class OpenAI:
+            def __init__(self, api_key=None):
+                self.images, self.models = _Images(), _Models()
+
+        mod = types.ModuleType("openai")
+        mod.OpenAI = OpenAI
+        with mock.patch.dict(sys.modules, {"openai": mod}):
+            out = self.d._generate_image_openai("a matte still life")
+        self.assertIsNotNone(out)
+        self.assertEqual(seen, ["a matte still life" + self.d._IMAGE_STYLE_SUFFIX])
+        self.assertIn("no watermarks", seen[0].lower())
 
 
 if __name__ == "__main__":
