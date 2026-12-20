@@ -160,6 +160,42 @@ def _should_run_music() -> bool:
         return False  # 확인 불가 시 안전하게 스킵
 
 
+def _load_today_existing_texts(today: str) -> list:
+    """같은 날 이미 저장된 카드뉴스·블로그 글 본문 — 재실행 시에도 당일 문장·비유 중복을 막는다."""
+    if not SUPABASE_URL or not SUPABASE_KEY:
+        return []
+    headers = {
+        "apikey": SUPABASE_KEY,
+        "Authorization": f"Bearer {SUPABASE_KEY}",
+    }
+    texts = []
+    try:
+        r = requests.get(
+            f"{SUPABASE_URL}/rest/v1/card_news?date=eq.{today}&select=cards",
+            headers=headers,
+            timeout=5,
+        )
+        if r.status_code == 200:
+            for row in r.json() or []:
+                for card in (row.get("cards") or []):
+                    cap = card.get("caption")
+                    if cap:
+                        texts.append(cap)
+        r = requests.get(
+            f"{SUPABASE_URL}/rest/v1/articles?date=eq.{today}&select=content",
+            headers=headers,
+            timeout=5,
+        )
+        if r.status_code == 200:
+            for row in r.json() or []:
+                content = row.get("content")
+                if content:
+                    texts.append(content)
+    except Exception as e:
+        print(f"  ⚠️  오늘 기존 글 로드 실패 (무시): {e}")
+    return texts
+
+
 def main():
     _KST = timezone(timedelta(hours=9))
     today = datetime.now(_KST).strftime("%Y-%m-%d")
@@ -197,7 +233,10 @@ def main():
     update_agent_status("이작가", "online", "카드뉴스 작성 중")
     log_action("이작가", "작성 시작", f"{today}")
     try:
-        written = retry("작가", writer.run, brief)
+        existing_texts = _load_today_existing_texts(today)
+        if existing_texts:
+            print(f"  🔁 오늘 기존 글 {len(existing_texts)}건 로드 (당일 문장·비유 중복 방지)")
+        written = retry("작가", writer.run, brief, existing_texts)
         log_action("이작가", "작성 완료",
                    f"카드뉴스 {len(written.get('captions',[]))}개 / 블로그 {len(written.get('article',''))}자")
         update_agent_status("이작가", "idle", "작성 완료")

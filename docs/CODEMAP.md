@@ -29,11 +29,13 @@
 | 일일 파이프라인 | `pipeline/collect.py` → `pipeline/main.py` · `.github/workflows/pipeline-daily.yml` |
 | 자동차 인사이트(`?tab=auto`) | `components/auto/AutoTab.tsx` · `lib/auto/*` · 수집·분석 `pipeline/auto_collect.py` → `pipeline/auto_analyze.py` (소스는 `pipeline/auto_sources.json`) · `.github/workflows/auto-daily.yml` · DDL `pipeline/sql/auto_insight.sql` · 보고서 `lib/auto/report.ts` |
 | '삼천리' 제외 필터 | `lib/utils/exclude.ts`(쓰기·읽기 양쪽에 적용) · `pipeline/collect.py` |
+| 이메일 뉴스레터 구독 | `components/newsletter/SubscribeForm.tsx` · `app/api/subscribe/route.ts` · `lib/utils/newsletter.ts` · DDL `pipeline/sql/newsletter_subscribers.sql` |
 
 ### 주의사항 (코드만 봐서는 놓치기 쉬운 것)
 
 - `news_cards`(수집한 원본 뉴스)와 `card_news`(AI가 만든 카드뉴스)는 **다른 테이블**이다. 역색인(§4)에서 확인.
-- Supabase 클라이언트 4종: `supabase/public.ts`(익명·쿠키 없음 → `unstable_cache`·sitemap·feed), `server.ts`(쿠키 · Route Handler/Action), `client.ts`(브라우저 전용), `admin.ts`(service-role · `lib/reports/generate.ts` 전용). `route.ts`/`actions`/`server.ts` 에서 `createBrowserClient` 금지(훅이 막음).
+- Supabase 클라이언트 4종: `supabase/public.ts`(익명·쿠키 없음 → `unstable_cache`·sitemap·feed), `server.ts`(쿠키 · Route Handler/Action), `client.ts`(브라우저 전용), `admin.ts`(service-role · `lib/reports/generate.ts`·`lib/auto/report`·`app/api/subscribe` 전용). `route.ts`/`actions`/`server.ts` 에서 `createBrowserClient` 금지(훅이 막음).
+- `newsletter_subscribers` 는 RLS 정책 없이 service-role(`/api/subscribe`)로만 쓴다. 테이블이 없으면 구독 API 는 500(일반 오류 문구)을 돌려주므로 `pipeline/sql/newsletter_subscribers.sql` 을 Supabase 에서 먼저 실행해야 한다.
 - `NewsletterTab.tsx` 는 컴포넌트이면서 데이터 접근 모듈이다. `fetchCardNews` 등을 `api/naver-card`, `news/[date]/naver` 가 import 하고, 자체 `getSupabase()` 를 쓴다(`createPublicClient` 아님).
 - `fetchAllPages` 는 `lib/reports/generate.ts` 에 있지만 `api/analytics`·`keywords/archive` 도 쓰는 공용 페이지네이션이다.
 - `pipeline/` 과 `ai-crew/` 는 의도적으로 분기됨 — 같은 파일명(`music_curator.py` 등)이어도 합치지 말 것. pipeline 은 곡 라이브러리를 Supabase `agent_memories` 에, ai-crew 는 `public/music/*.json` 에 쓴다.
@@ -65,6 +67,7 @@
 - `/api/music-search` ≈30 — 음악 검색(YouTube Data API) | rev=86400 · exports GET · ext www.googleapis.com · env YOUTUBE_API_KEY
 - `/api/naver-card/[date]/[index]` ≈350 — 카드 이미지 렌더(`next/og`, 세로·가로) | rev=300 · exports GET · ext fonts.googleapis.com · → components/newsletter/NewsletterTab, lib/naver/card-layout
 - `/api/reports/generate` ≈90 — 주간/월간 리포트 생성 크론(`?period=`, `?start=` 백필, CRON_SECRET) | exports GET, POST · env CRON_SECRET · → lib/reports/generate
+- `/api/subscribe` ≈100 — 이메일 뉴스레터 구독 신청 — 검증·중복 처리·service-role insert | exports POST · db r:newsletter_subscribers w:newsletter_subscribers · ADMIN-client · → lib/supabase/admin, lib/utils/newsletter
 - `/api/weather` ≈30 — 날씨(open-meteo) | rev=1800 · exports GET · ext air-quality-api.open-meteo.com,api.open-meteo.com
 - `/api/weekly-briefing/generate` ≈10 — 레거시 별칭 — `reports/generate` 재export | exports GET, POST · → app/api/reports/generate/route
 - `/feed.xml` ≈80 — RSS(`articles`) | rev=3600 · exports GET · db r:articles · → lib/supabase/public, lib/utils/caption
@@ -93,10 +96,10 @@
 - `memory.ts` ≈90 — 에이전트 기억·일기 조회, `getAgentRole` | exports getAgentRole, fetchAgentMemories, fetchAgentMemory · db r:agent_memories · cache 3600s · → lib/supabase/public · ← app/agents/[name]/page, app/agents/page, app/sitemap
 
 **lib/auto/**
-- `query.ts` ≈150 — [자동차 인사이트] auto_* 조회(익명 클라이언트+unstable_cache). 테이블이 없으면 빈 값 — 화면은 빈 상태로 떨어진다 | exports fetchAutoDates, fetchAutoArticles, fetchAutoArticlesInRange, fetchCompetitorLog, fetchAutoReports · db r:auto_articles,auto_competitor_log,auto_reports · cache 300/3600s · → lib/auto/types, lib/supabase/public · ← components/auto/AutoBriefing, components/auto/AutoCompetitors, components/auto/AutoReports +1
+- `query.ts` ≈150 — [자동차 인사이트] auto_* 조회(익명 클라이언트+unstable_cache). 테이블이 없으면 빈 값 — 화면은 빈 상태로 떨어진다 | exports fetchAutoDates, fetchAutoArticles, fetchAutoArticlesInRange, fetchCompetitorLog, fetchAutoReports, fetchAutoDigest · db r:auto_articles,auto_competitor_log,auto_digest,auto_reports · cache 300/3600s · → lib/auto/types, lib/supabase/public · ← components/auto/AutoBriefing, components/auto/AutoCompetitors, components/auto/AutoReports +1
 - `report.ts` ≈300 — [자동차 인사이트] 주간·월간 보고서 생성 — 건수·근거 기사는 코드, 서술만 LLM(gpt-4o-mini). auto_reports upsert(admin) | exports resolveAutoRange, aggregateStats, pickSources, buildReportPrompt, extractJsonObject, normalizeReport, generateAutoReport · db w:auto_reports · ADMIN-client · env OPENAI_API_KEY · → lib/auto/query, lib/auto/topics, lib/auto/types, lib/supabase/admin · ← app/api/auto-reports/generate/route
-- `topics.ts` ≈150 — [자동차 인사이트] 주제 라벨·표시 순서, 오늘의 핵심 선정·주제별 묶음·경쟁사 비교표·브랜드 칩(순수 함수) | exports TOPIC_ORDER, TOPIC_LABEL, ITEM_ORDER, ITEM_LABEL, isAutoTopic, pickLead, groupByTopic, buildCompetitorMatrix, +2 · → lib/auto/types · ← components/auto/AutoBriefing, components/auto/AutoCompetitors, components/auto/AutoReports +1
-- `types.ts` ≈70 — [자동차 인사이트] auto_articles·auto_competitor_log·auto_reports 행 타입, 보고서 본문 JSON 모양 | ← components/auto/AutoArticleItem, components/auto/AutoReports, lib/auto/query +2
+- `topics.ts` ≈150 — [자동차 인사이트] 주제 라벨·표시 순서, 오늘의 핵심 선정·주제별 묶음·경쟁사 비교표·브랜드 칩(순수 함수) | exports TOPIC_ORDER, TOPIC_LABEL, ITEM_ORDER, ITEM_LABEL, SECTION_VISIBLE, SECTION_VISIBLE_FILTERED, isAutoTopic, pickLead, +4 · → lib/auto/types · ← components/auto/AutoBriefing, components/auto/AutoCompetitors, components/auto/AutoReports +1
+- `types.ts` ≈80 — [자동차 인사이트] auto_articles·auto_competitor_log·auto_reports 행 타입, 보고서 본문 JSON 모양 | ← components/auto/AutoArticleItem, components/auto/AutoBriefing, components/auto/AutoReports +3
 
 **lib/hooks/** — 클라이언트 훅
 - `useChartColors.ts` ≈60 — 차트 테마 색상 훅(차트 4종이 사용) | client · exports withAlpha, useChartColors · ← components/reports/CategoryChart, components/reports/KeywordChart, components/reports/SourcePieChart +1
@@ -115,7 +118,7 @@
 - `query.ts` ≈70 — 리포트 조회(`sanitizeReport`·`filterTop3` 적용), 캐시 키 `weekly-reports` v2 | exports fetchReports, fetchAllReportKeys, fetchTrendsInRange · db r:news_trends,weekly_reports · cache 3600s · → lib/supabase/public, lib/utils/exclude · ← app/llms.txt/route, app/reports/[period]/[start]/page, app/sitemap +1
 
 **lib/supabase/** — 클라이언트 4종 (위 주의사항 참고)
-- `admin.ts` ≈20 — service-role `createAdminClient` (RLS 우회) | exports createAdminClient · ADMIN-client · env SUPABASE_SERVICE_ROLE_KEY · ← lib/auto/report, lib/reports/generate
+- `admin.ts` ≈20 — service-role `createAdminClient` (RLS 우회) | exports createAdminClient · ADMIN-client · env SUPABASE_SERVICE_ROLE_KEY · ← app/api/subscribe/route, lib/auto/report, lib/reports/generate
 - `client.ts` ≈10 — 브라우저용 `createClient` | exports createClient · ← components/layout/UserButton, components/office/ActivityLog, components/office/AgentStatusPanel
 - `public.ts` ≈10 — 익명 `createPublicClient` — 모든 캐시 fetcher·sitemap·feed | exports createPublicClient · ← app/feed.xml/route, app/llms.txt/route, lib/agents/memory +4
 - `server.ts` ≈30 — 쿠키 기반 서버용 `createClient` | exports createClient · ← app/actions/community, app/api/analytics/route
@@ -129,6 +132,7 @@
 - `category-stats.ts` ≈50 — 카테고리 통계·증감률 | exports deltaPct, buildCategoryStats · ← app/api/analytics/route, lib/reports/generate
 - `exclude.ts` ≈80 — '삼천리' 제외 필터: `isExcludedNews`, `filterTop3`, `sanitizeReport` | exports EXCLUDED_KEYWORDS, containsExcluded, isExcludedNews, filterTop3, stripExcludedSentences, sanitizeReport · ← app/api/analytics/route, components/newsletter/NewsletterTab, lib/keywords/archive +2
 - `keywords.ts` ≈200 — 한국어 키워드 추출 `extractKeywords` | exports extractKeywords · ← app/api/analytics/route, lib/keywords/archive, lib/reports/generate
+- `newsletter.ts` ≈80 — 이메일 구독 정규화·검증·시아아빠 톤 안내 문구(`validateSubscribeEmail`, `SUBSCRIBE_MESSAGES`) | exports SUBSCRIBE_LIMITS, SUBSCRIBE_MESSAGES, normalizeEmail, isValidEmail, validateSubscribeEmail · ← app/api/subscribe/route, components/newsletter/SubscribeForm
 - `validation.ts` ≈60 — Server Action 입력 검증(`LIMITS`, `validateText`) | exports LIMITS, validateText, isValidContentKey, publicDbError · ← app/actions/community
 
 **src/**
@@ -141,7 +145,7 @@
 
 **auto/**
 - `AutoArticleItem.tsx` ≈80 — [자동차 인사이트] 기사 1건(속보·중요도·요약·AI 시사점) | → lib/auto/types
-- `AutoBriefing.tsx` ≈200 — [자동차 인사이트] 일일 브리핑 — 날짜·주제·브랜드 필터(서버 처리, URL이 상태) | → lib/auto/query, lib/auto/topics
+- `AutoBriefing.tsx` ≈250 — [자동차 인사이트] 일일 브리핑 — 날짜·주제·브랜드 필터(서버 처리, URL이 상태) | → lib/auto/query, lib/auto/topics, lib/auto/types
 - `AutoCompetitors.tsx` ≈100 — [자동차 인사이트] 경쟁사 서비스 동향 비교표(브랜드×정책/가격/캠페인/리콜) | → lib/auto/query, lib/auto/topics
 - `AutoReports.tsx` ≈150 — [자동차 인사이트] 주간·월간 보고서 목록·본문 | → lib/auto/query, lib/auto/topics, lib/auto/types
 - `AutoSubNav.tsx` ≈60 — [자동차 인사이트] 하위 내비 밑줄 탭 | client
@@ -181,6 +185,7 @@
 - `NewsletterTab.tsx` ≈350 — 뉴스레터 탭 본문 + 데이터 fetcher(`fetchCardNews`·`fetchTodayArticle`·`fetchTodayTrend`) | exports fetchCardNews, fetchTodayArticle, fetchTodayTrend, NewsletterTab · db r:articles,card_news,news_cards,news_trends · cache 300s · data-capture×4 · → lib/utils/caption, lib/utils/exclude
 - `PreparingBanner.tsx` ≈100 — 오늘 콘텐츠 준비중 배너 | client
 - `RawNewsSection.tsx` ≈100 — 수집 원본 뉴스 목록(zustand 필터) | client · → store/app
+- `SubscribeForm.tsx` ≈200 — 이메일 뉴스레터 구독 폼(`/api/subscribe` POST, 완료/오류 상태) | client · fetch /api/subscribe · → lib/utils/newsletter
 - `TalkingPointsSection.tsx` ≈80 — 대화 소재 | client
 
 **office/** — AI Office 탭 (Canvas + Realtime)
@@ -212,11 +217,12 @@
 |---|---|---|---|
 | `agent_memories` | ai-crew/utils/agent_memory.py, lib/agents/memory, pipeline/agents/music_curator.py, pipeline/main.py, pipeline/utils/agent_memory.py | ai-crew/utils/agent_memory.py, pipeline/agents/music_curator.py, pipeline/utils/agent_memory.py | 에이전트 장기 기억·일기·곡 라이브러리 |
 | `agents` | components/office/AgentStatusPanel | pipeline/agents/supabase_logger.py | Office 탭 에이전트 상태(Realtime) |
-| `articles` | app/api/analytics/route, app/feed.xml/route, app/llms.txt/route, components/newsletter/NewsletterTab, lib/keywords/archive | pipeline/main.py | AI 생성 블로그 글 |
+| `articles` | app/api/analytics/route, app/feed.xml/route, app/llms.txt/route, components/newsletter/NewsletterTab, lib/keywords/archive, pipeline/main.py | pipeline/main.py | AI 생성 블로그 글 |
 | `auto_articles` | lib/auto/query, pipeline/auto_analyze.py | pipeline/auto_analyze.py |  |
 | `auto_competitor_log` | lib/auto/query | pipeline/auto_analyze.py |  |
+| `auto_digest` | lib/auto/query | pipeline/auto_analyze.py |  |
 | `auto_reports` | lib/auto/query | lib/auto/report |  |
-| `card_news` | components/dashboard/NewsTicker, components/newsletter/NewsletterTab, lib/content-dates, pipeline/agents/planner.py | pipeline/main.py | AI 생성 카드뉴스(하루 5장) |
+| `card_news` | components/dashboard/NewsTicker, components/newsletter/NewsletterTab, lib/content-dates, pipeline/agents/planner.py, pipeline/main.py | pipeline/main.py | AI 생성 카드뉴스(하루 5장) |
 | `community_comments` | — | app/actions/community | 커뮤니티 댓글 |
 | `community_posts` | — | app/actions/community | 커뮤니티 게시글 |
 | `content_comments` | components/newsletter/ContentInteraction | app/actions/community | 콘텐츠 인라인 댓글 |
@@ -224,6 +230,7 @@
 | `logs` | components/office/ActivityLog | pipeline/agents/supabase_logger.py | Office 탭 활동 로그(Realtime) |
 | `news_cards` | app/api/analytics/route, components/newsletter/NewsletterTab, lib/keywords/archive, lib/reports/generate | pipeline/collect.py | 수집한 원본 뉴스(일일 크롤) |
 | `news_trends` | app/api/analytics/route, components/newsletter/NewsletterTab, lib/keywords/archive, lib/reports/generate, lib/reports/query | pipeline/collect.py | 일일 TOP3 트렌드 |
+| `newsletter_subscribers` | app/api/subscribe/route | app/api/subscribe/route | 이메일 뉴스레터 구독자 (`/api/subscribe` service-role 전용) |
 | `weekly_reports` | lib/reports/generate, lib/reports/query | lib/reports/generate | 주간·월간 리포트 JSON (`period_type`, unique `period_type,week_start`) — service-role 만 쓰기 |
 
 _Python 쪽 REST 호출의 읽기/쓰기는 `requests.<method>` 로 추정한 값이다. Storage 버킷은 각 파일 줄의 `storage:` 참고._
@@ -241,25 +248,29 @@ _Python 쪽 REST 호출의 읽기/쓰기는 `requests.<method>` 로 추정한 �
 - 호출 순서: `collect.py main` (수집봇 online → Naver 수집 → TOP3 → 대화소재 → `news_cards`/`news_trends`) → artifact 전달 → `main.py main` (output 로드 → `planner.run` → `writer.run` → `designer.run`(실패 시 빈 이미지로 계속) → `card_news`/`articles` upsert → ntfy → `_should_run_music()`(90일↑) 이면 `music_curator.run/save`, 아니면 `reflect()`). 각 단계 `retry` 3회, 실패 시 exit 1 + 긴급 ntfy.
 - 리포트(주간/월간)는 Python에서 제거됨 — 웹 크론이 담당.
 
-- `agents/designer.py` ≈350 — 최디자 — 이미지 5장: HF FLUX → OpenAI → PIL 순 폴백, Storage 업로드 | defs run (+4 private) · db storage:card-images · ext router.huggingface.co · → utils.agent_memory, utils.gemini_client
+- `agents/designer.py` ≈400 — 최디자 — 이미지 5장: HF FLUX → OpenAI → PIL 순 폴백, Storage 업로드 | defs run (+6 private) · db storage:card-images · ext router.huggingface.co · → utils.agent_memory, utils.gemini_client
 - `agents/music_curator.py` ≈300 — 한뮤직 — 13장르×10곡, 곡 라이브러리를 `agent_memories` 에 저장 | defs run, save, reflect (+4 private) · db r:agent_memories w:agent_memories · → utils.agent_memory, utils.gemini_client
-- `agents/planner.py` ≈300 — 박기획 — 카드 5장+블로그 기획, 최근 3일 제목 중복 회피 | defs run (+2 private) · db r:card_news · → utils.agent_memory, utils.gemini_client
+- `agents/planner.py` ≈300 — 박기획 — 카드 5장+블로그 기획, 최근 3일 제목 중복 회피 | defs run (+2 private) · db r:card_news · → utils.agent_memory, utils.gemini_client, utils.json_repair
 - `agents/supabase_logger.py` ≈90 — Office 탭용 `agents`/`logs` 기록 | defs update_agent_status, log_action (+1 private) · db w:agents,logs
-- `agents/writer.py` ≈600 — 이작가('시아아빠' 페르소나) — 캡션·본문 + 품질검사/반복 제거 | defs quality_check, run (+15 private) · → utils.agent_memory, utils.gemini_client, utils.quality_tracker
-- `auto_analyze.py` ≈300 — [자동차 인사이트] 2단계 — 사전 필터→LLM 배치 분류·요약·시사점→속보 룰→`auto_articles` 저장→속보 ntfy. LLM 실패 시 규칙 기반 저장 | defs select_for_analysis, build_prompt, parse_llm_json, normalize_item, fallback_item, to_row, analyze_batch, save_rows, notify, main (+1 private) · db r:auto_articles w:auto_articles,auto_competitor_log · ext ntfy.sh · → utils.auto_rules, utils.gemini_client
+- `agents/writer.py` ≈850 — 이작가('시아아빠' 페르소나) — 캡션·본문 + 품질검사/반복 제거 | defs quality_check, run (+23 private) · → utils.agent_memory, utils.gemini_client, utils.quality_tracker
+- `auto_analyze.py` ≈600 — [자동차 인사이트] 2단계 — 사전 필터→LLM 배치 분류·요약·시사점→속보 룰→`auto_articles` 저장→속보 ntfy. LLM 실패 시 규칙 기반 저장 | defs story_rank, select_for_analysis, build_prompt, parse_json_object, parse_llm_json, normalize_item, fallback_item, to_row, ask_openai, analyze_batch, remap_topics_for_legacy_db, group_for_digest, build_digest_prompt, normalize_digest, fetch_recent_titles, fetch_day_rows, save_digest, make_digest, save_rows, notify, main (+1 private) · db r:auto_articles w:auto_articles,auto_competitor_log,auto_digest · ext api.openai.com,ntfy.sh · → utils.auto_rules, utils.news_common
 - `auto_collect.py` ≈250 — [자동차 인사이트] 1단계 수집 — 전문지·해외 RSS + Google News RSS + Naver 를 모아 중복 제거, `output/auto_*.json` 저장(`--dry-run` 지원). collect.py(AI 뉴스)와 독립 | defs collect_rss, collect_google_news, collect_naver, collect_all, main (+3 private) · ext news.google.com,openapi.naver.com · → utils.news_common
 - `check_gemini_keys.py` ≈60 — 수동 진단(키·모델 조합 점검) — CI에서 안 씀 | ext generativelanguage.googleapis.com
 - `collect.py` ≈450 — 1단계 뉴스 수집(Naver 8카테고리, '삼천리' 제외) → Groq TOP3·대화소재 → `news_cards`/`news_trends` + `output/` 파일 | defs ask_ai, search_naver_news, clean_html, extract_source, fetch_all, build_ai_summary, generate_talking_points, insert_to_supabase, insert_trends_to_supabase, save_output, main (+2 private) · db w:news_cards,news_trends · ext api.groq.com,openapi.naver.com · → agents.supabase_logger
-- `main.py` ≈250 — 2단계 오케스트레이터: planner→writer→designer→`card_news`/`articles` upsert, ntfy 알림, 90일마다 음악 큐레이션 | defs notify, retry, main (+3 private) · db r:agent_memories w:articles,card_news · ext ntfy.sh · → agents.designer, agents.music_curator, agents.planner, agents.supabase_logger, agents.writer
-- `tests/test_auto_analyze.py` ≈90 — [자동차 인사이트] 분석 단계 순수 함수(선별·LLM JSON 파싱·정규화·fallback) 단위 테스트 | defs art, Select, Parse, Normalize, Row · ext e.com,x.com
-- `tests/test_auto_rules.py` ≈90 — [자동차 인사이트] 브랜드 태깅·사전 필터·속보 룰·중복 제거 단위 테스트 (`python -m unittest discover -s pipeline/tests`, auto-daily 워크플로우가 먼저 실행) | defs TagBrands, Relevance, Breaking, Dedupe · ext a.com,b.com,news.google.com · → utils.auto_rules, utils.news_common
+- `main.py` ≈300 — 2단계 오케스트레이터: planner→writer→designer→`card_news`/`articles` upsert, ntfy 알림, 90일마다 음악 큐레이션 | defs notify, retry, main (+4 private) · db r:agent_memories,articles,card_news w:articles,card_news · ext ntfy.sh · → agents.designer, agents.music_curator, agents.planner, agents.supabase_logger, agents.writer
+- `tests/test_auto_analyze.py` ≈250 — [자동차 인사이트] 분석 단계 순수 함수(선별·LLM JSON 파싱·정규화·fallback) 단위 테스트 | defs art, Select, SelectFairness, StoryDedupe, Digest, Taxonomy, OpenAICall, Parse, Normalize, Row · ext e.com,x.com
+- `tests/test_auto_rules.py` ≈100 — [자동차 인사이트] 브랜드 태깅·사전 필터·속보 룰·중복 제거 단위 테스트 (`python -m unittest discover -s pipeline/tests`, auto-daily 워크플로우가 먼저 실행) | defs TagBrands, Relevance, Source, NewBrands, Breaking, Dedupe · ext a.com,b.com,news.google.com,www.2news.co.kr · → utils.auto_rules, utils.news_common
+- `tests/test_designer_images.py` ≈150 | defs OpenAIFallbackTest, HFDeadTest (+3 private) · → agents.designer
+- `tests/test_json_repair.py` ≈40 | defs LoadsLenient · → utils.json_repair
+- `tests/test_writer_quality.py` ≈200 — 이작가 품질 검사 — 당일 글 간 반복(비유 재사용) 차단과 팩트 가드 단위 테스트 | defs CrossRepetitionTest, FactGuardTest, GenerateWithQualityTest, RunDayAwareTest (+1 private) · → agents.writer
 - `utils/agent_memory.py` ≈350 — 에이전트 장기 기억·페르소나·일기 (로컬 JSON ↔ `agent_memories`) | defs remember, recall, get_hints, get_persona, get_diary, get_growth_score, add_diary, update_persona, should_update_persona (+9 private) · db r:agent_memories w:agent_memories
 - `utils/auto_rules.py` ≈150 — [자동차 인사이트] LLM 없는 결정적 규칙 — 브랜드 태깅·노이즈 사전 필터(relevance_score)·속보 룰(is_breaking) | defs tag_brands, relevance_score, is_breaking, rule_importance (+2 private)
 - `utils/gemini_client.py` ≈250 — LLM 클라이언트: Gemini 2.5 우선(키 2개) → Groq 폴백(키 4개) | defs reset_rate_limit_cache, ask_gemini, ask_ai, ask_gemini25_first (+3 private) · ext api.groq.com,generativelanguage.googleapis.com
-- `utils/news_common.py` ≈100 — [자동차 인사이트] 링크 정규화·제목 키 중복 제거·HTML 정리 등 순수 함수 (collect.py 와 의도적으로 중복) | defs clean_html, extract_source, normalize_url, title_key, strip_publisher_suffix, contains_any, is_excluded, dedupe, snippet
+- `utils/json_repair.py` ≈40 | defs loads_lenient
+- `utils/news_common.py` ≈200 — [자동차 인사이트] 링크 정규화·제목 키 중복 제거·HTML 정리 등 순수 함수 (collect.py 와 의도적으로 중복) | defs clean_html, extract_source, tidy_source, normalize_url, title_key, strip_publisher_suffix, contains_any, is_excluded, dedupe, snippet, title_similarity, is_same_story, dedupe_stories (+3 private) · ext www.2news.co.kr
 - `utils/quality_tracker.py` ≈100 — writer 품질 이슈 누적(`quality_log.json`, gitignore) | defs load_log, record_run, get_adaptive_hints (+2 private)
 
-env: GEMINI_API_KEY, GEMINI_API_KEY_2, GROQ_API_KEY, GROQ_API_KEY_2, GROQ_API_KEY_3, GROQ_API_KEY_4, HF_TOKEN, HF_TOKEN_2, NAVER_CLIENT_ID, NAVER_CLIENT_SECRET, NOTION_TOKEN, NTFY_TOPIC, OPENAI_API_KEY, SUPABASE_KEY, SUPABASE_URL
+env: GEMINI_API_KEY, GEMINI_API_KEY_2, GROQ_API_KEY, GROQ_API_KEY_2, GROQ_API_KEY_3, GROQ_API_KEY_4, HF_TOKEN, HF_TOKEN_2, NAVER_CLIENT_ID, NAVER_CLIENT_SECRET, NOTION_TOKEN, NTFY_TOPIC, OPENAI_API_KEY, OPENAI_IMAGE_MODEL, SUPABASE_KEY, SUPABASE_URL
 
 ## 7. `ai-crew/` (수동 실행 · CI/웹앱에서 호출 안 함)
 
@@ -277,7 +288,7 @@ env: GEMINI_API_KEY, GEMINI_API_KEY_2, GROQ_API_KEY, GROQ_API_KEY_2, GROQ_API_KE
 - `.github/workflows/ci.yml` — ✅ CI (lint + test + build) | push · pull_request | jobs ci | `npm ci`, `npm run lint`, `npm test`, `npm run build`
 - `.github/workflows/keepalive.yml` — 💓 스케줄 유지 (keepalive) | cron 0 0 1,15 * * · manual | jobs keepalive
   - 60일 비활성으로 스케줄이 꺼지지 않게 pipeline-daily 를 enable
-- `.github/workflows/pipeline-daily.yml` — 📰 AI 파이프라인 (수집 + 생성) | cron 0 21 * * * · manual | jobs collect→generate→capture | `python pipeline/collect.py`, `python pipeline/main.py`, `npm i --no-save playwright@1.63.0`, `npx playwright install --with-deps chromium`, `node scripts/capture-site.mjs`
+- `.github/workflows/pipeline-daily.yml` — 📰 AI 파이프라인 (수집 + 생성) | cron 0 21 * * * | 23 22 * * * | 47 23 * * * | 17 1 * * * | 37 3 * * * · manual | jobs guard→collect→generate→capture | `python pipeline/collect.py`, `python pipeline/main.py`, `npm i --no-save playwright@1.63.0`, `npx playwright install --with-deps chromium`, `node scripts/capture-site.mjs`
   - 06:00 KST. collect → generate → capture 3잡 순차, 실패 시 ntfy
 - vercel cron `/api/reports/generate?period=weekly` @ `0 1 * * 1` (UTC)
 - vercel cron `/api/reports/generate?period=monthly` @ `30 1 1 * *` (UTC)
@@ -290,6 +301,7 @@ env: GEMINI_API_KEY, GEMINI_API_KEY_2, GROQ_API_KEY, GROQ_API_KEY_2, GROQ_API_KE
 
 ## 9. 테스트 (vitest, `src/**/*.test.ts`, node 환경) — 컴포넌트·라우트 테스트는 없음
 
+- `app/api/subscribe/route.test` → app/api/subscribe/route, lib/utils/newsletter
 - `auto/report.test` → lib/auto/report, lib/auto/types
 - `auto/topics.test` → lib/auto/topics, lib/auto/types
 - `dates.test` → lib/dates
@@ -302,6 +314,7 @@ env: GEMINI_API_KEY, GEMINI_API_KEY_2, GROQ_API_KEY, GROQ_API_KEY_2, GROQ_API_KE
 - `utils/category-stats.test` → lib/utils/category-stats
 - `utils/exclude.test` → lib/types, lib/utils/exclude
 - `utils/keywords.test` → lib/utils/keywords
+- `utils/newsletter.test` → lib/utils/newsletter
 - `utils/validation.test` → lib/utils/validation
 
 ## 10. 이 지도에 없는 것

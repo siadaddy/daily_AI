@@ -7,6 +7,7 @@ import {
   ClipboardList,
   Inbox,
   MessagesSquare,
+  Mail,
 } from 'lucide-react'
 import type { LucideIcon } from 'lucide-react'
 import { FeaturedCard } from './FeaturedCard'
@@ -17,6 +18,7 @@ import { AiPicksSection } from './AiPicksSection'
 import { PreparingBanner } from './PreparingBanner'
 import { TalkingPointsSection } from './TalkingPointsSection'
 import { FactSummary } from './FactSummary'
+import { SubscribeForm } from './SubscribeForm'
 import type {
   ContentCard,
   NewsCard as NewsCardType,
@@ -326,7 +328,17 @@ export async function NewsletterTab({ date }: { date?: string }) {
         </section>
       )}
 
-      {/* 5. 수집 뉴스 */}
+      {/* 5. 이메일 구독 */}
+      <section className="flex flex-col gap-5">
+        <SectionTitle
+          icon={Mail}
+          kicker="Subscribe"
+          title="아침 메일로 받아보기"
+        />
+        <SubscribeForm />
+      </section>
+
+      {/* 6. 수집 뉴스 */}
       {rawNews.length > 0 && (
         <section className="flex flex-col gap-5">
           <SectionTitle

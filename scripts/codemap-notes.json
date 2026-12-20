@@ -73,11 +73,16 @@
     [
       "'삼천리' 제외 필터",
       "`lib/utils/exclude.ts`(쓰기·읽기 양쪽에 적용) · `pipeline/collect.py`"
+    ],
+    [
+      "이메일 뉴스레터 구독",
+      "`components/newsletter/SubscribeForm.tsx` · `app/api/subscribe/route.ts` · `lib/utils/newsletter.ts` · DDL `pipeline/sql/newsletter_subscribers.sql`"
     ]
   ],
   "gotchas": [
     "`news_cards`(수집한 원본 뉴스)와 `card_news`(AI가 만든 카드뉴스)는 **다른 테이블**이다. 역색인(§4)에서 확인.",
-    "Supabase 클라이언트 4종: `supabase/public.ts`(익명·쿠키 없음 → `unstable_cache`·sitemap·feed), `server.ts`(쿠키 · Route Handler/Action), `client.ts`(브라우저 전용), `admin.ts`(service-role · `lib/reports/generate.ts` 전용). `route.ts`/`actions`/`server.ts` 에서 `createBrowserClient` 금지(훅이 막음).",
+    "Supabase 클라이언트 4종: `supabase/public.ts`(익명·쿠키 없음 → `unstable_cache`·sitemap·feed), `server.ts`(쿠키 · Route Handler/Action), `client.ts`(브라우저 전용), `admin.ts`(service-role · `lib/reports/generate.ts`·`lib/auto/report`·`app/api/subscribe` 전용). `route.ts`/`actions`/`server.ts` 에서 `createBrowserClient` 금지(훅이 막음).",
+    "`newsletter_subscribers` 는 RLS 정책 없이 service-role(`/api/subscribe`)로만 쓴다. 테이블이 없으면 구독 API 는 500(일반 오류 문구)을 돌려주므로 `pipeline/sql/newsletter_subscribers.sql` 을 Supabase 에서 먼저 실행해야 한다.",
     "`NewsletterTab.tsx` 는 컴포넌트이면서 데이터 접근 모듈이다. `fetchCardNews` 등을 `api/naver-card`, `news/[date]/naver` 가 import 하고, 자체 `getSupabase()` 를 쓴다(`createPublicClient` 아님).",
     "`fetchAllPages` 는 `lib/reports/generate.ts` 에 있지만 `api/analytics`·`keywords/archive` 도 쓰는 공용 페이지네이션이다.",
     "`pipeline/` 과 `ai-crew/` 는 의도적으로 분기됨 — 같은 파일명(`music_curator.py` 등)이어도 합치지 말 것. pipeline 은 곡 라이브러리를 Supabase `agent_memories` 에, ai-crew 는 `public/music/*.json` 에 쓴다.",
@@ -132,6 +137,10 @@
     "src/lib/utils/exclude.ts": "'삼천리' 제외 필터: `isExcludedNews`, `filterTop3`, `sanitizeReport`",
     "src/lib/utils/keywords.ts": "한국어 키워드 추출 `extractKeywords`",
     "src/lib/utils/validation.ts": "Server Action 입력 검증(`LIMITS`, `validateText`)",
+    "src/lib/utils/newsletter.ts": "이메일 구독 정규화·검증·시아아빠 톤 안내 문구(`validateSubscribeEmail`, `SUBSCRIBE_MESSAGES`)",
+    "src/app/api/subscribe/route.ts": "이메일 뉴스레터 구독 신청 — 검증·중복 처리·service-role insert",
+    "src/components/newsletter/SubscribeForm.tsx": "이메일 뉴스레터 구독 폼(`/api/subscribe` POST, 완료/오류 상태)",
+    "pipeline/tests/test_writer_quality.py": "이작가 품질 검사 — 당일 글 간 반복(비유 재사용) 차단과 팩트 가드 단위 테스트",
     "src/app/layout.tsx": "루트 레이아웃(폰트·ThemeProvider·메타데이터)",
     "src/app/page.tsx": "홈 — `?tab=`/`?date=` 탭 SPA (서버 컴포넌트)",
     "src/app/not-found.tsx": "404",
@@ -254,7 +263,8 @@
     "community_posts": "커뮤니티 게시글",
     "community_comments": "커뮤니티 댓글",
     "content_likes": "콘텐츠 좋아요",
-    "content_comments": "콘텐츠 인라인 댓글"
+    "content_comments": "콘텐츠 인라인 댓글",
+    "newsletter_subscribers": "이메일 뉴스레터 구독자 (`/api/subscribe` service-role 전용)"
   },
   "infra": [
     "Storage 버킷 `card-images`: `designer.py` 가 카드 이미지, `capture-site.mjs` 가 `screens/{date}/` 캡처를 업로드 · `lib/naver/screens.ts` 가 목록 조회.",
