@@ -198,6 +198,81 @@ class EditorialDarkPromptTest(unittest.TestCase):
             self.assertIn(approach, system)
         self.assertIn("different composition", system)
 
+    @staticmethod
+    def _png_bytes(size=256):
+        """사진처럼 노이즈가 섞인 그라디언트 PNG — PNG로는 큰데 WebP로는 작아진다."""
+        import io
+        import random
+        from PIL import Image
+
+        rnd = random.Random(7)
+        data = bytearray()
+        for y in range(size):
+            for x in range(size):
+                for base in (x, y, (x + y) // 2):
+                    v = base * 255 // size + rnd.randint(-25, 25)
+                    data.append(max(0, min(255, v)))
+        buf = io.BytesIO()
+        Image.frombytes("RGB", (size, size), bytes(data)).save(buf, format="PNG")
+        return buf.getvalue()
+
+    def test_compress_to_webp_shrinks_png_by_a_lot(self):
+        png = self._png_bytes()
+        out = self.d._compress_to_webp(png)
+        self.assertIsNotNone(out)
+        self.assertEqual(out[:4], b"RIFF")  # WebP 컨테이너
+        self.assertEqual(out[8:12], b"WEBP")
+        self.assertLess(len(out), len(png) * 0.5)
+
+    def test_compress_to_webp_returns_none_for_garbage(self):
+        self.assertIsNone(self.d._compress_to_webp(b"not an image" * 100))
+
+    def test_upload_uses_webp_content_type_only_for_webp_names(self):
+        seen = []
+
+        class _Resp:
+            status_code = 200
+            text = ""
+
+        def fake_post(url, headers=None, data=None, timeout=None):
+            seen.append(headers["Content-Type"])
+            return _Resp()
+
+        fake = types.ModuleType("requests")
+        fake.post = fake_post
+        with mock.patch.dict(sys.modules, {"requests": fake}), \
+                mock.patch.object(self.d, "SUPABASE_URL", "https://example.supabase.co"), \
+                mock.patch.object(self.d, "SUPABASE_KEY", "k"):
+            url = self.d._upload_to_supabase(b"x", "2026-12-23/2026-12-23_image_1.webp")
+            self.d._upload_to_supabase(b"x", "2026-12-23/2026-12-23_image_1.png")
+        self.assertIn(".webp", url)
+        self.assertEqual(seen, ["image/webp", "image/png"])
+
+    def test_run_uploads_webp_file_when_compression_succeeds(self):
+        png = self._png_bytes()
+        upload = mock.Mock(return_value="https://example.test/x.webp")
+
+        def fake_ask(prompt, system="", **kw):
+            if prompt.startswith("Create "):
+                return json.dumps([{"idx": i, "prompt": f"p{i}"} for i in range(1, 3)])
+            raise RuntimeError("stop")
+
+        brief = {"instagram": [
+            {"headline": "헤드라인 1", "angle": "각도", "tone": "톤"},
+            {"headline": "헤드라인 2", "angle": "각도", "tone": "톤"},
+        ]}
+        with mock.patch.object(self.d, "ask_gemini", side_effect=fake_ask), \
+                mock.patch.object(self.d, "get_hints", return_value=""), \
+                mock.patch.object(self.d, "remember"), \
+                mock.patch.object(self.d, "_generate_image_hf", mock.Mock(return_value=png)), \
+                mock.patch.object(self.d, "_upload_to_supabase", upload):
+            images = self.d.run(brief, writer_output={})
+        self.assertEqual(len(images), 2)
+        for call in upload.call_args_list:
+            self.assertTrue(call.args[1].endswith(".webp"), call.args[1])
+            self.assertLess(len(call.args[0]), len(png))
+        self.assertTrue(all(img["success"] for img in images))
+
     def test_style_suffix_is_editorial_dark_and_safe(self):
         suffix = self.d._IMAGE_STYLE_SUFFIX.lower()
         self.assertIn("editorial dark", suffix)

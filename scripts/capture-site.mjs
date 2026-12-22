@@ -126,13 +126,14 @@ async function main() {
         const box = await node.boundingBox()
         if (!box || box.height < 40) continue
 
-        const buf = await node.screenshot({ type: 'png' })
+        // JPEG(Q80) — PNG로 찍으면 하루 2~3MB씩 쌓여 무료 1GB 한도를 잡아먹었다.
+        const buf = await node.screenshot({ type: 'jpeg', quality: 80 })
         // 버킷이 이미지 MIME만 받아 manifest.json을 올릴 수 없다(415).
         // 대신 파일명에 크기를 실어 목록 API만으로 <img> 치수를 알 수 있게 한다.
         const w = Math.round(box.width)
         const h = Math.round(box.height)
-        const objectPath = `screens/${date}/${vp.name}-${key}-${w}x${h}.png`
-        const url = await upload(objectPath, buf, 'image/png')
+        const objectPath = `screens/${date}/${vp.name}-${key}-${w}x${h}.jpg`
+        const url = await upload(objectPath, buf, 'image/jpeg')
         shots.push({
           key,
           viewport: vp.name,
