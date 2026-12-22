@@ -24,6 +24,35 @@ if SUPABASE_URL and not SUPABASE_URL.startswith("http"):
     SUPABASE_URL = "https://" + SUPABASE_URL
 BUCKET = "card-images"
 
+# 카드 이미지는 WebP(Q80)로 압축해 올린다.
+# 예전에는 1024px PNG(장당 1.4~1.8MB)를 그대로 올려 82일 만에 무료 1GB 한도 중 약 550MB를 채웠다.
+# WebP Q80이면 장당 100~200KB 수준으로 줄어 같은 기간 1/8 이하가 된다.
+_WEBP_QUALITY = 80
+
+
+def _compress_to_webp(image_bytes: bytes) -> bytes | None:
+    """PNG/JPEG 원본 → WebP(Q80) bytes. 변환이 안 되거나 용량이 줄지 않으면 None(원본 그대로 쓴다)."""
+    try:
+        import io
+        from PIL import Image
+
+        img = Image.open(io.BytesIO(image_bytes))
+        if img.mode == "RGBA":
+            # 알파가 전부 불투명하면 RGB로 — 그만큼 더 작아진다
+            if img.getextrema()[3][0] == 255:
+                img = img.convert("RGB")
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+        buf = io.BytesIO()
+        img.save(buf, format="WEBP", quality=_WEBP_QUALITY, method=6)
+        data = buf.getvalue()
+        if not data or len(data) >= len(image_bytes):
+            return None
+        return data
+    except Exception as e:
+        print(f"    ⚠️  WebP 압축 실패 — 원본 그대로 업로드: {e}")
+        return None
+
 
 def _upload_to_supabase(image_bytes: bytes, filename: str) -> str | None:
     """Supabase Storage에 이미지 업로드 → public URL 반환"""
@@ -37,7 +66,7 @@ def _upload_to_supabase(image_bytes: bytes, filename: str) -> str | None:
             headers={
                 "apikey": SUPABASE_KEY,
                 "Authorization": f"Bearer {SUPABASE_KEY}",
-                "Content-Type": "image/png",
+                "Content-Type": "image/webp" if filename.lower().endswith(".webp") else "image/png",
                 "x-upsert": "true",
             },
             data=image_bytes,
@@ -100,7 +129,6 @@ Return ONLY a JSON array, no markdown:
     images = []
     for i, item in enumerate(items):
         img_prompt = prompt_map.get(i + 1, item["headline"])
-        filename = f"{today}/{today}_image_{i+1}.png"
 
         print(f"  🖼  이미지 {i+1}/{len(items)} 생성: {item['headline'][:30]}...")
 
@@ -115,6 +143,13 @@ Return ONLY a JSON array, no markdown:
         url = None
         success = False
         if image_bytes:
+            webp = _compress_to_webp(image_bytes)
+            if webp:
+                image_bytes = webp
+                ext = "webp"
+            else:
+                ext = "png"
+            filename = f"{today}/{today}_image_{i+1}.{ext}"
             url = _upload_to_supabase(image_bytes, filename)
             success = url is not None
             if success:

@@ -5,7 +5,7 @@ import { unstable_cache } from 'next/cache'
  *
  * manifest.json을 함께 올리려 했으나 card-images 버킷이 이미지 MIME만 받는다
  * (application/json → 415). 대신 스토리지 목록 API로 파일명을 읽고,
- * 파일명에 실어 둔 크기를 파싱한다: `{viewport}-{key}-{w}x{h}.png`
+ * 파일명에 실어 둔 크기를 파싱한다: `{viewport}-{key}-{w}x{h}.jpg` (2026-12-22 이전 캡처는 .png)
  */
 const BUCKET = 'card-images'
 
@@ -15,6 +15,8 @@ export interface Shot {
   width: number
   height: number
   url: string
+  /** 저장 확장자 — 2026-12-23 부터는 jpg, 그 전 캡처는 png */
+  ext: 'png' | 'jpg'
 }
 
 /** 캡처 키를 사람이 읽는 이름으로 */
@@ -45,9 +47,9 @@ export function sortShots(shots: Shot[]): Shot[] {
   )
 }
 
-/** `mobile-card-01-358x971.png` → Shot */
+/** `mobile-card-01-358x971.jpg`(또는 구버전 `.png`) → Shot */
 export function parseShotName(name: string, publicBase: string): Shot | null {
-  const m = name.match(/^(mobile|desktop)-(.+)-(\d+)x(\d+)\.png$/)
+  const m = name.match(/^(mobile|desktop)-(.+)-(\d+)x(\d+)\.(png|jpe?g)$/)
   if (!m) return null
   return {
     viewport: m[1] as Shot['viewport'],
@@ -55,6 +57,7 @@ export function parseShotName(name: string, publicBase: string): Shot | null {
     width: Number(m[3]),
     height: Number(m[4]),
     url: `${publicBase}/${name}`,
+    ext: m[5] === 'png' ? 'png' : 'jpg',
   }
 }
 

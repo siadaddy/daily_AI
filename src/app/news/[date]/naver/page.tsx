@@ -164,7 +164,7 @@ export default async function NaverExportPage({
                       label={`${vp === 'mobile' ? '모바일' : '데스크톱'} 화면 ${shots.length}장 공유`}
                       items={shots.map((s) => ({
                         url: s.url,
-                        filename: `${date}_${s.viewport}_${s.key}.png`,
+                        filename: `${date}_${s.viewport}_${s.key}.${s.ext}`,
                       }))}
                     />
                   )
@@ -186,7 +186,7 @@ export default async function NaverExportPage({
                       />
                       <a
                         href={s.url}
-                        download={`${date}_mobile_${s.key}.png`}
+                        download={`${date}_mobile_${s.key}.${s.ext}`}
                         className="kicker inline-flex items-center gap-1.5 hover:text-[var(--text)]"
                       >
                         <Download
