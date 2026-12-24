@@ -101,6 +101,7 @@ export function DateNav({
                     <Link
                       key={d}
                       href={newsHref(d)}
+                      prefetch={false}
                       scroll={false}
                       className={[
                         'dn-chip',
