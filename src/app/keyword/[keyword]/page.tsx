@@ -13,7 +13,10 @@ import {
 import { keywordHref, newsHref } from '@/lib/dates'
 import { getSiteUrl } from '@/lib/site-url'
 
-export const revalidate = 3600
+// 키워드 집계·뉴스 조회가 무거워 하루 1회만 재생성한다
+export const revalidate = 86400
+// generateStaticParams가 만든 상위 200개 밖의 키워드는 페이지 코드를 실행하지 않고 404
+export const dynamicParams = false
 
 /** 상위 키워드만 페이지로 노출 — 빈약한 자동 생성 페이지가 색인되는 것을 막는다 */
 async function resolveKeyword(raw: string): Promise<string | null> {
@@ -154,6 +157,7 @@ export default async function KeywordPage({
                   <div className="flex flex-wrap items-center gap-2 text-xs">
                     <Link
                       href={newsHref(item.date)}
+                      prefetch={false}
                       className="font-[family-name:var(--font-mono)] tabular-nums"
                       style={{ color: 'var(--brand-light)' }}
                     >

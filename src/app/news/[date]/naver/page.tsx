@@ -17,7 +17,8 @@ import { composeNaverPost } from '@/lib/naver/compose'
 import { isValidDate, newsHref } from '@/lib/dates'
 import { getSiteUrl } from '@/lib/site-url'
 
-export const revalidate = 300
+// 뉴스레터·화면 캡처는 하루 1회 발행/갱신 — `/news/[date]`와 같은 하루 TTL
+export const revalidate = 86400
 
 /**
  * 네이버 블로그 옮겨쓰기 화면.

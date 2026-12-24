@@ -56,6 +56,7 @@ export default async function KeywordIndexPage() {
               <Link
                 key={k.word}
                 href={keywordHref(k.word)}
+                prefetch={false}
                 className="rounded-sm border border-[var(--border)] px-2.5 py-1 transition-colors hover:border-[var(--rule-strong)]"
                 style={{ color: 'var(--text)', fontSize: `${scale}rem` }}
               >
