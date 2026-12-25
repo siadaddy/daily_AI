@@ -139,6 +139,7 @@
     "src/lib/utils/validation.ts": "Server Action 입력 검증(`LIMITS`, `validateText`)",
     "src/lib/utils/newsletter.ts": "이메일 구독 정규화·검증·시아아빠 톤 안내 문구(`validateSubscribeEmail`, `SUBSCRIBE_MESSAGES`)",
     "src/app/api/subscribe/route.ts": "이메일 뉴스레터 구독 신청 — 검증·중복 처리·service-role insert",
+    "src/app/api/revalidate/route.ts": "온디맨드 재검증(POST) — 발행 직후 핵심 경로·그날 지면·데이터 태그 무효화 (`REVALIDATE_SECRET`)",
     "src/components/newsletter/SubscribeForm.tsx": "이메일 뉴스레터 구독 폼(`/api/subscribe` POST, 완료/오류 상태)",
     "pipeline/tests/test_writer_quality.py": "이작가 품질 검사 — 당일 글 간 반복(비유 재사용) 차단과 팩트 가드 단위 테스트",
     "src/app/layout.tsx": "루트 레이아웃(폰트·ThemeProvider·메타데이터)",

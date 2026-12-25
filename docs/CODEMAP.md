@@ -50,11 +50,11 @@
 - `/about` ≈650 — AI 스태프 소개(정적)
 - `/agents/[name]` ≈200 — 에이전트 상세 + 일기 | rev=3600 · SSG · → lib/agents/memory
 - `/agents` ≈100 — 에이전트 목록 | rev=3600 · → lib/agents/memory
-- `/keyword/[keyword]` ≈200 — 키워드별 뉴스 아카이브 | rev=3600 · SSG · → lib/keywords/archive
-- `/keyword` ≈80 — 키워드 인덱스 | rev=3600 · → lib/keywords/archive
+- `/keyword/[keyword]` ≈200 — 키워드별 뉴스 아카이브 | SSG · exports dynamicParams · fetch /api/revalidate · → lib/keywords/archive
+- `/keyword` ≈80 — 키워드 인덱스 | fetch /api/revalidate · → lib/keywords/archive
 - `/naver` ≈20 — `/news/{오늘}/naver` 로 리다이렉트(force-dynamic)
-- `/news/[date]/naver` ≈300 — 네이버 블로그 내보내기 화면 | rev=300 · fetch /api/naver-card · → components/naver/CopyForNaver, components/naver/ShareImages, components/newsletter/NewsletterTab, lib/naver/compose, lib/naver/screens
-- `/news/[date]` ≈100 — 일자별 뉴스 영구 링크(NewsletterTab 렌더) | rev=300 · SSG · → components/newsletter/NewsletterTab, lib/content-dates, lib/utils/caption
+- `/news/[date]/naver` ≈300 — 네이버 블로그 내보내기 화면 | fetch /api/naver-card,/api/revalidate · → components/naver/CopyForNaver, components/naver/ShareImages, components/newsletter/NewsletterTab, lib/naver/compose, lib/naver/screens
+- `/news/[date]` ≈100 — 일자별 뉴스 영구 링크(NewsletterTab 렌더) | SSG · fetch /api/revalidate · → components/newsletter/NewsletterTab, lib/content-dates, lib/utils/caption
 - `/` ≈150 — 홈 — `?tab=`/`?date=` 탭 SPA (서버 컴포넌트) | → components/auto/AutoTab, components/music/MusicUniverse, components/newsletter/NewsletterTab, components/office/OfficeTab, components/portfolio/PortfolioCard, components/reports/ReportsTab, lib/content-dates, lib/tabs, lib/utils/caption
 - `/reports/[period]/[start]` ≈150 — 리포트 영구 링크 | rev=3600 · SSG · → components/reports/PeriodReport, components/reports/ReportArchiveList, components/reports/ReportsSubNav, components/reports/TrendHighlights, lib/reports/query
 
@@ -65,9 +65,10 @@
 - `/api/exchange` ≈20 — 환율 | rev=3600 · exports GET · ext open.er-api.com
 - `/api/market` ≈60 — KOSPI·KOSDAQ·NASDAQ·S&P·DXY·금·유가·VIX(Yahoo) | rev=300 · exports GET · ext query2.finance.yahoo.com
 - `/api/music-search` ≈30 — 음악 검색(YouTube Data API) | rev=86400 · exports GET · ext www.googleapis.com · env YOUTUBE_API_KEY
-- `/api/naver-card/[date]/[index]` ≈350 — 카드 이미지 렌더(`next/og`, 세로·가로) | rev=300 · exports GET · ext fonts.googleapis.com · → components/newsletter/NewsletterTab, lib/naver/card-layout
+- `/api/naver-card/[date]/[index]` ≈350 — 카드 이미지 렌더(`next/og`, 세로·가로) | exports GET · ext fonts.googleapis.com · → components/newsletter/NewsletterTab, lib/naver/card-layout
 - `/api/reports/generate` ≈90 — 주간/월간 리포트 생성 크론(`?period=`, `?start=` 백필, CRON_SECRET) | exports GET, POST · env CRON_SECRET · → lib/reports/generate
-- `/api/subscribe` ≈100 — 이메일 뉴스레터 구독 신청 — 검증·중복 처리·service-role insert | exports POST · db r:newsletter_subscribers w:newsletter_subscribers · ADMIN-client · → lib/supabase/admin, lib/utils/newsletter
+- `/api/revalidate` ≈150 — 온디맨드 재검증(POST) — 발행 직후 핵심 경로·그날 지면·데이터 태그 무효화 (`REVALIDATE_SECRET`) | exports POST · env REVALIDATE_SECRET
+- `/api/subscribe` ≈150 — 이메일 뉴스레터 구독 신청 — 검증·중복 처리·service-role insert | exports POST · db r:newsletter_subscribers w:newsletter_subscribers · ADMIN-client · → lib/supabase/admin, lib/utils/newsletter
 - `/api/weather` ≈30 — 날씨(open-meteo) | rev=1800 · exports GET · ext air-quality-api.open-meteo.com,api.open-meteo.com
 - `/api/weekly-briefing/generate` ≈10 — 레거시 별칭 — `reports/generate` 재export | exports GET, POST · → app/api/reports/generate/route
 - `/feed.xml` ≈80 — RSS(`articles`) | rev=3600 · exports GET · db r:articles · → lib/supabase/public, lib/utils/caption
@@ -88,7 +89,7 @@
 
 **lib/**
 - `content-dates.ts` ≈40 — 콘텐츠가 있는 날짜 목록(`card_news`), 오류 시 `[]` | exports fetchAvailableDates, fetchAllContentDates · db r:card_news · cache 3600s · → lib/supabase/public · ← app/news/[date]/page, app/page, app/sitemap
-- `dates.ts` ≈40 — 날짜 검증·링크 헬퍼(`newsHref`, `reportHref`, `keywordHref`는 URL 인코딩) | exports getToday, isValidDate, newsHref, reportHref, keywordHref · ← app/api/naver-card/[date]/[index]/route, app/keyword/[keyword]/page, app/keyword/page +11
+- `dates.ts` ≈40 — 날짜 검증·링크 헬퍼(`newsHref`, `reportHref`, `keywordHref`는 URL 인코딩) | exports getToday, isValidDate, newsHref, reportHref, keywordHref · ← app/api/naver-card/[date]/[index]/route, app/api/revalidate/route, app/keyword/[keyword]/page +12
 - `site-url.ts` ≈10 — `getSiteUrl()` | exports getSiteUrl · ← app/agents/[name]/page, app/agents/page, app/feed.xml/route +10
 - `tabs.ts` ≈30 — `tabHref`, `parseTab` | exports tabHref, parseTab · ← app/page, components/layout/TabNav
 
@@ -106,7 +107,7 @@
 - `useInterval.ts` ≈20 — `useInterval` (ClockWidget) | ← components/dashboard/ClockWidget
 
 **lib/keywords/** — 키워드 아카이브 조회
-- `archive.ts` ≈100 — 상위 키워드·키워드별 뉴스(PostgREST `.or ilike`; `isSafeKeyword` 가 필터 문자 방어) | exports TOP_KEYWORD_COUNT, isSafeKeyword, getTopKeywords, getNewsByKeyword · db r:articles,news_cards,news_trends · cache 3600s · → lib/reports/generate, lib/supabase/public, lib/utils/exclude, lib/utils/keywords · ← app/keyword/[keyword]/page, app/keyword/page, app/llms.txt/route +1
+- `archive.ts` ≈100 — 상위 키워드·키워드별 뉴스(PostgREST `.or ilike`; `isSafeKeyword` 가 필터 문자 방어) | exports TOP_KEYWORD_COUNT, isSafeKeyword, getTopKeywords, getNewsByKeyword · db r:articles,news_cards,news_trends · cache 86400s · → lib/reports/generate, lib/supabase/public, lib/utils/exclude, lib/utils/keywords · ← app/keyword/[keyword]/page, app/keyword/page, app/llms.txt/route +1
 
 **lib/naver/** — 네이버 블로그 내보내기: 카드 레이아웃 계산 · SmartEditor용 HTML 조립 · 캡처 이미지 목록
 - `card-layout.ts` ≈100 — 세로(1080×1350)·가로(1600×900) 카드 레이아웃 계산, `cutAtSentence` | exports CARD_W, CARD_H, TEXT_W, AVG_CHAR_RATIO, CHROME, pickLayout, cutAtSentence, WIDE_W, +5 · ← app/api/naver-card/[date]/[index]/route
@@ -136,7 +137,7 @@
 - `validation.ts` ≈60 — Server Action 입력 검증(`LIMITS`, `validateText`) | exports LIMITS, validateText, isValidContentKey, publicDbError · ← app/actions/community
 
 **src/**
-- `proxy.ts` ≈40 — Next 16 proxy(미들웨어) — Supabase 인증 쿠키 갱신, 정적 자산 제외
+- `proxy.ts` ≈50 — Next 16 proxy(미들웨어) — Supabase 인증 쿠키 갱신, 정적 자산 제외 | exports hasSupabaseSessionCookie, proxy
 
 **store/**
 - `app.ts` ≈20 — Zustand `useAppStore` (카테고리 필터 — RawNewsSection만 사용) | exports useAppStore · ← components/newsletter/RawNewsSection
@@ -237,8 +238,8 @@ _Python 쪽 REST 호출의 읽기/쓰기는 `requests.<method>` 로 추정한 �
 
 ## 5. 데이터 가져오기 방식 한눈에
 
-- **unstable_cache**: components/newsletter/NewsletterTab(300s), lib/agents/memory(3600s), lib/auto/query(300/3600s), lib/content-dates(3600s), lib/keywords/archive(3600s), lib/naver/screens(300s), lib/reports/query(3600s)
-- **라우트 revalidate**: /agents/[name](3600), /agents(3600), /api/crypto(300), /api/exchange(3600), /api/market(300), /api/music-search(86400), /api/naver-card/[date]/[index](300), /api/weather(1800), /feed.xml(3600), /keyword/[keyword](3600), /keyword(3600), /llms.txt(3600), /news/[date]/naver(300), /news/[date](300), /reports/[period]/[start](3600), app/sitemap(3600), components/auto/AutoTab(300), components/reports/ReportsTab(3600)
+- **unstable_cache**: components/newsletter/NewsletterTab(300s), lib/agents/memory(3600s), lib/auto/query(300/3600s), lib/content-dates(3600s), lib/keywords/archive(86400s), lib/naver/screens(300s), lib/reports/query(3600s)
+- **라우트 revalidate**: /agents/[name](3600), /agents(3600), /api/crypto(300), /api/exchange(3600), /api/market(300), /api/music-search(86400), /api/weather(1800), /feed.xml(3600), /llms.txt(3600), /reports/[period]/[start](3600), app/sitemap(3600), components/auto/AutoTab(300), components/reports/ReportsTab(3600)
 - **SWR**: components/newsletter/ContentInteraction, components/reports/ReportsDashboard
 - **Realtime(postgres_changes)**: components/newsletter/ContentInteraction(content_comments), components/office/ActivityLog(logs), components/office/AgentStatusPanel(agents)
 - 대시보드 위젯은 SWR이 아니라 `useEffect`+`fetch` 로 `/api/*` 를 호출한다.
@@ -248,7 +249,7 @@ _Python 쪽 REST 호출의 읽기/쓰기는 `requests.<method>` 로 추정한 �
 - 호출 순서: `collect.py main` (수집봇 online → Naver 수집 → TOP3 → 대화소재 → `news_cards`/`news_trends`) → artifact 전달 → `main.py main` (output 로드 → `planner.run` → `writer.run` → `designer.run`(실패 시 빈 이미지로 계속) → `card_news`/`articles` upsert → ntfy → `_should_run_music()`(90일↑) 이면 `music_curator.run/save`, 아니면 `reflect()`). 각 단계 `retry` 3회, 실패 시 exit 1 + 긴급 ntfy.
 - 리포트(주간/월간)는 Python에서 제거됨 — 웹 크론이 담당.
 
-- `agents/designer.py` ≈400 — 최디자 — 이미지 5장: HF FLUX → OpenAI → PIL 순 폴백, Storage 업로드 | defs run (+6 private) · db storage:card-images · ext router.huggingface.co · → utils.agent_memory, utils.gemini_client
+- `agents/designer.py` ≈450 — 최디자 — 이미지 5장: HF FLUX → OpenAI → PIL 순 폴백, Storage 업로드 | defs run (+7 private) · db storage:card-images · ext router.huggingface.co · → utils.agent_memory, utils.gemini_client
 - `agents/music_curator.py` ≈300 — 한뮤직 — 13장르×10곡, 곡 라이브러리를 `agent_memories` 에 저장 | defs run, save, reflect (+4 private) · db r:agent_memories w:agent_memories · → utils.agent_memory, utils.gemini_client
 - `agents/planner.py` ≈300 — 박기획 — 카드 5장+블로그 기획, 최근 3일 제목 중복 회피 | defs run (+2 private) · db r:card_news · → utils.agent_memory, utils.gemini_client, utils.json_repair
 - `agents/supabase_logger.py` ≈90 — Office 탭용 `agents`/`logs` 기록 | defs update_agent_status, log_action (+1 private) · db w:agents,logs
@@ -260,7 +261,7 @@ _Python 쪽 REST 호출의 읽기/쓰기는 `requests.<method>` 로 추정한 �
 - `main.py` ≈300 — 2단계 오케스트레이터: planner→writer→designer→`card_news`/`articles` upsert, ntfy 알림, 90일마다 음악 큐레이션 | defs notify, retry, main (+4 private) · db r:agent_memories,articles,card_news w:articles,card_news · ext ntfy.sh · → agents.designer, agents.music_curator, agents.planner, agents.supabase_logger, agents.writer
 - `tests/test_auto_analyze.py` ≈250 — [자동차 인사이트] 분석 단계 순수 함수(선별·LLM JSON 파싱·정규화·fallback) 단위 테스트 | defs art, Select, SelectFairness, StoryDedupe, Digest, Taxonomy, OpenAICall, Parse, Normalize, Row · ext e.com,x.com
 - `tests/test_auto_rules.py` ≈100 — [자동차 인사이트] 브랜드 태깅·사전 필터·속보 룰·중복 제거 단위 테스트 (`python -m unittest discover -s pipeline/tests`, auto-daily 워크플로우가 먼저 실행) | defs TagBrands, Relevance, Source, NewBrands, Breaking, Dedupe · ext a.com,b.com,news.google.com,www.2news.co.kr · → utils.auto_rules, utils.news_common
-- `tests/test_designer_images.py` ≈150 | defs OpenAIFallbackTest, HFDeadTest (+3 private) · → agents.designer
+- `tests/test_designer_images.py` ≈450 | defs OpenAIFallbackTest, HFDeadTest, EditorialDarkPromptTest, EditorialDarkSuffixAtRenderTest (+3 private) · ext example.supabase.co · → agents.designer
 - `tests/test_json_repair.py` ≈40 | defs LoadsLenient · → utils.json_repair
 - `tests/test_writer_quality.py` ≈200 — 이작가 품질 검사 — 당일 글 간 반복(비유 재사용) 차단과 팩트 가드 단위 테스트 | defs CrossRepetitionTest, FactGuardTest, GenerateWithQualityTest, RunDayAwareTest (+1 private) · → agents.writer
 - `utils/agent_memory.py` ≈350 — 에이전트 장기 기억·페르소나·일기 (로컬 JSON ↔ `agent_memories`) | defs remember, recall, get_hints, get_persona, get_diary, get_growth_score, add_diary, update_persona, should_update_persona (+9 private) · db r:agent_memories w:agent_memories
@@ -301,6 +302,7 @@ env: GEMINI_API_KEY, GEMINI_API_KEY_2, GROQ_API_KEY, GROQ_API_KEY_2, GROQ_API_KE
 
 ## 9. 테스트 (vitest, `src/**/*.test.ts`, node 환경) — 컴포넌트·라우트 테스트는 없음
 
+- `app/api/revalidate/route.test` → app/api/revalidate/route
 - `app/api/subscribe/route.test` → app/api/subscribe/route, lib/utils/newsletter
 - `auto/report.test` → lib/auto/report, lib/auto/types
 - `auto/topics.test` → lib/auto/topics, lib/auto/types
@@ -316,6 +318,7 @@ env: GEMINI_API_KEY, GEMINI_API_KEY_2, GROQ_API_KEY, GROQ_API_KEY_2, GROQ_API_KE
 - `utils/keywords.test` → lib/utils/keywords
 - `utils/newsletter.test` → lib/utils/newsletter
 - `utils/validation.test` → lib/utils/validation
+- `proxy.test` → proxy
 
 ## 10. 이 지도에 없는 것
 

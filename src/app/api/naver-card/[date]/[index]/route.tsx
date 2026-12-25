@@ -12,9 +12,10 @@ import {
   WIDE_PHOTO_W,
 } from '@/lib/naver/card-layout'
 
-// 카드 이미지는 날짜별로 하루 1회 만들어지고 바뀌지 않는다
-// (이전 300초 TTL은 크롤러가 같은 카드를 반복 생성·기록하게 했다)
-export const revalidate = 86400
+// 카드 이미지는 날짜별로 하루 1회 만들어지고 바뀌지 않는다 — 시간 기반 재검증은 끈다.
+// 다만 이 라우트는 `layout` 쿼리를 읽는 동적 세그먼트라 빌드에서 ƒ Dynamic으로
+// 분류된다(시간 TTL은 원래도 적용되지 않았다).
+export const revalidate = false
 
 /** 사이트의 [사실]/[분석]/[전망] 강조색 (이미지라 리터럴 값만 쓴다) */
 const MARK_COLORS: Record<string, string> = {

@@ -7,7 +7,8 @@ import { getTopKeywords } from '@/lib/keywords/archive'
 import { keywordHref } from '@/lib/dates'
 import { getSiteUrl } from '@/lib/site-url'
 
-export const revalidate = 3600
+// 시간 기반 재검증을 끄고 배포·`/api/revalidate`(핵심 경로) 때만 다시 그린다
+export const revalidate = false
 
 export const metadata: Metadata = {
   title: '키워드 아카이브',

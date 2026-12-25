@@ -118,7 +118,7 @@ export const fetchCardNews = unstable_cache(
     }
   },
   ['card_news'],
-  { revalidate: 300 }
+  { revalidate: 300, tags: ['card_news'] }
 )
 
 export const fetchTodayArticle = unstable_cache(
@@ -136,7 +136,7 @@ export const fetchTodayArticle = unstable_cache(
     }
   },
   ['articles'],
-  { revalidate: 300 }
+  { revalidate: 300, tags: ['articles'] }
 )
 
 const fetchTodayRawNews = unstable_cache(
@@ -153,7 +153,7 @@ const fetchTodayRawNews = unstable_cache(
     }
   },
   ['news_cards', 'v2'],
-  { revalidate: 300 }
+  { revalidate: 300, tags: ['news_cards'] }
 )
 
 export const fetchTodayTrend = unstable_cache(
@@ -173,7 +173,7 @@ export const fetchTodayTrend = unstable_cache(
     }
   },
   ['news_trends', 'v2'],
-  { revalidate: 300 }
+  { revalidate: 300, tags: ['news_trends'] }
 )
 
 export async function NewsletterTab({ date }: { date?: string }) {
