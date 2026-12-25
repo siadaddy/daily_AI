@@ -13,8 +13,9 @@ import {
 import { keywordHref, newsHref } from '@/lib/dates'
 import { getSiteUrl } from '@/lib/site-url'
 
-// 키워드 집계·뉴스 조회가 무거워 하루 1회만 재생성한다
-export const revalidate = 86400
+// 키워드 집계·뉴스 조회가 무거운 페이지 — 시간 기반 재검증을 끄고
+// 배포(빌드)나 `/api/revalidate`의 온디맨드 재검증 때만 다시 그린다
+export const revalidate = false
 // generateStaticParams가 만든 상위 200개 밖의 키워드는 페이지 코드를 실행하지 않고 404
 export const dynamicParams = false
 

@@ -103,6 +103,9 @@ function IssueLine({
   )
 }
 
+// 하루 1회 발행으로만 바뀌는 데이터 — 숫자 revalidate를 두면 unstable_cache가
+// 라우트 재검증 주기를 그 값까지 줄여 버려 revalidate=false가 무력해진다.
+// 시간 재검증은 끄고 `/api/revalidate`가 태그를 만료시킬 때만 갱신한다.
 export const fetchCardNews = unstable_cache(
   async (date: string): Promise<ContentCard[]> => {
     try {
@@ -118,7 +121,7 @@ export const fetchCardNews = unstable_cache(
     }
   },
   ['card_news'],
-  { revalidate: 300 }
+  { revalidate: false, tags: ['card_news'] }
 )
 
 export const fetchTodayArticle = unstable_cache(
@@ -136,7 +139,7 @@ export const fetchTodayArticle = unstable_cache(
     }
   },
   ['articles'],
-  { revalidate: 300 }
+  { revalidate: false, tags: ['articles'] }
 )
 
 const fetchTodayRawNews = unstable_cache(
@@ -153,7 +156,7 @@ const fetchTodayRawNews = unstable_cache(
     }
   },
   ['news_cards', 'v2'],
-  { revalidate: 300 }
+  { revalidate: false, tags: ['news_cards'] }
 )
 
 export const fetchTodayTrend = unstable_cache(
@@ -173,7 +176,7 @@ export const fetchTodayTrend = unstable_cache(
     }
   },
   ['news_trends', 'v2'],
-  { revalidate: 300 }
+  { revalidate: false, tags: ['news_trends'] }
 )
 
 export async function NewsletterTab({ date }: { date?: string }) {

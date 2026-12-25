@@ -11,9 +11,10 @@ import { fetchAvailableDates, fetchAllContentDates } from '@/lib/content-dates'
 import { getSiteUrl } from '@/lib/site-url'
 import { plainTextExcerpt } from '@/lib/utils/caption'
 
-// 뉴스레터는 매일 06:00 KST에 한 번 발행된다 — 5분 TTL은 크롤러 요청마다
-// ISR 재생성·쓰기를 만들었다. 하루 단위로 재생성한다.
-export const revalidate = 86400
+// 뉴스레터는 매일 06:00 KST에 한 번 발행된다 — 시간 기반 재검증을 끄고
+// 발행 직후 `/api/revalidate`의 온디맨드 재검증으로만 다시 그린다
+// (크롤러 요청이 ISR 재생성·쓰기를 만들지 않는다).
+export const revalidate = false
 
 /** 최근 날짜만 프리렌더하고, 나머지는 요청 시 생성 후 캐시 */
 export async function generateStaticParams() {
