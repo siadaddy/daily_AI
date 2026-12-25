@@ -88,7 +88,7 @@
 ## 2. `src/lib` · `store` · `proxy`
 
 **lib/**
-- `content-dates.ts` ≈40 — 콘텐츠가 있는 날짜 목록(`card_news`), 오류 시 `[]` | exports fetchAvailableDates, fetchAllContentDates · db r:card_news · cache 3600s · → lib/supabase/public · ← app/news/[date]/page, app/page, app/sitemap
+- `content-dates.ts` ≈40 — 콘텐츠가 있는 날짜 목록(`card_news`), 오류 시 `[]` | exports fetchAvailableDates, fetchAllContentDates · db r:card_news · cache · → lib/supabase/public · ← app/news/[date]/page, app/page, app/sitemap
 - `dates.ts` ≈40 — 날짜 검증·링크 헬퍼(`newsHref`, `reportHref`, `keywordHref`는 URL 인코딩) | exports getToday, isValidDate, newsHref, reportHref, keywordHref · ← app/api/naver-card/[date]/[index]/route, app/api/revalidate/route, app/keyword/[keyword]/page +12
 - `site-url.ts` ≈10 — `getSiteUrl()` | exports getSiteUrl · ← app/agents/[name]/page, app/agents/page, app/feed.xml/route +10
 - `tabs.ts` ≈30 — `tabHref`, `parseTab` | exports tabHref, parseTab · ← app/page, components/layout/TabNav
@@ -107,12 +107,12 @@
 - `useInterval.ts` ≈20 — `useInterval` (ClockWidget) | ← components/dashboard/ClockWidget
 
 **lib/keywords/** — 키워드 아카이브 조회
-- `archive.ts` ≈100 — 상위 키워드·키워드별 뉴스(PostgREST `.or ilike`; `isSafeKeyword` 가 필터 문자 방어) | exports TOP_KEYWORD_COUNT, isSafeKeyword, getTopKeywords, getNewsByKeyword · db r:articles,news_cards,news_trends · cache 86400s · → lib/reports/generate, lib/supabase/public, lib/utils/exclude, lib/utils/keywords · ← app/keyword/[keyword]/page, app/keyword/page, app/llms.txt/route +1
+- `archive.ts` ≈100 — 상위 키워드·키워드별 뉴스(PostgREST `.or ilike`; `isSafeKeyword` 가 필터 문자 방어) | exports TOP_KEYWORD_COUNT, isSafeKeyword, getTopKeywords, getNewsByKeyword · db r:articles,news_cards,news_trends · cache · → lib/reports/generate, lib/supabase/public, lib/utils/exclude, lib/utils/keywords · ← app/keyword/[keyword]/page, app/keyword/page, app/llms.txt/route +1
 
 **lib/naver/** — 네이버 블로그 내보내기: 카드 레이아웃 계산 · SmartEditor용 HTML 조립 · 캡처 이미지 목록
 - `card-layout.ts` ≈100 — 세로(1080×1350)·가로(1600×900) 카드 레이아웃 계산, `cutAtSentence` | exports CARD_W, CARD_H, TEXT_W, AVG_CHAR_RATIO, CHROME, pickLayout, cutAtSentence, WIDE_W, +5 · ← app/api/naver-card/[date]/[index]/route
 - `compose.ts` ≈200 — SmartEditor-safe HTML 조립 `composeNaverPost` | exports escapeHtml, sanitizeForNaver, htmlToPlainText, composeNaverPost · ext siadaddy-ai.vercel.app · → lib/utils/caption · ← app/news/[date]/naver/page
-- `screens.ts` ≈100 — Storage `card-images/screens/{date}` 의 캡처 이미지 목록 (`{viewport}-{key}-{w}x{h}.png`) | exports shotLabel, sortShots, parseShotName, fetchScreens · db storage:card-images · cache 300s · ← app/news/[date]/naver/page
+- `screens.ts` ≈100 — Storage `card-images/screens/{date}` 의 캡처 이미지 목록 (`{viewport}-{key}-{w}x{h}.png`) | exports shotLabel, sortShots, parseShotName, fetchScreens · db storage:card-images · cache · ← app/news/[date]/naver/page
 
 **lib/reports/** — 주간/월간 리포트 생성(쓰기)과 조회(읽기)
 - `generate.ts` ≈450 — 리포트 생성(OpenAI→`weekly_reports` upsert), `fetchAllPages`, `previousRange` | exports fetchAllPages, previousRange, generateReport · db r:news_cards,news_trends,weekly_reports w:weekly_reports · ADMIN-client · env OPENAI_API_KEY · → lib/supabase/admin, lib/utils/category-stats, lib/utils/exclude, lib/utils/keywords · ← app/api/analytics/route, app/api/reports/generate/route, lib/keywords/archive
@@ -183,7 +183,7 @@
 - `FactSummary.tsx` ≈70 — 사실 요약(서버)
 - `FeaturedCard.tsx` ≈80 — 대표 카드(`data-capture=card-01`) | client · data-capture×1 · → lib/utils/caption
 - `NewsCard.tsx` ≈80 — 카드뉴스 카드(`data-capture=card-NN`) | client · data-capture×1 · → lib/utils/caption
-- `NewsletterTab.tsx` ≈350 — 뉴스레터 탭 본문 + 데이터 fetcher(`fetchCardNews`·`fetchTodayArticle`·`fetchTodayTrend`) | exports fetchCardNews, fetchTodayArticle, fetchTodayTrend, NewsletterTab · db r:articles,card_news,news_cards,news_trends · cache 300s · data-capture×4 · → lib/utils/caption, lib/utils/exclude
+- `NewsletterTab.tsx` ≈350 — 뉴스레터 탭 본문 + 데이터 fetcher(`fetchCardNews`·`fetchTodayArticle`·`fetchTodayTrend`) | exports fetchCardNews, fetchTodayArticle, fetchTodayTrend, NewsletterTab · db r:articles,card_news,news_cards,news_trends · cache · fetch /api/revalidate · data-capture×4 · → lib/utils/caption, lib/utils/exclude
 - `PreparingBanner.tsx` ≈100 — 오늘 콘텐츠 준비중 배너 | client
 - `RawNewsSection.tsx` ≈100 — 수집 원본 뉴스 목록(zustand 필터) | client · → store/app
 - `SubscribeForm.tsx` ≈200 — 이메일 뉴스레터 구독 폼(`/api/subscribe` POST, 완료/오류 상태) | client · fetch /api/subscribe · → lib/utils/newsletter
@@ -238,7 +238,7 @@ _Python 쪽 REST 호출의 읽기/쓰기는 `requests.<method>` 로 추정한 �
 
 ## 5. 데이터 가져오기 방식 한눈에
 
-- **unstable_cache**: components/newsletter/NewsletterTab(300s), lib/agents/memory(3600s), lib/auto/query(300/3600s), lib/content-dates(3600s), lib/keywords/archive(86400s), lib/naver/screens(300s), lib/reports/query(3600s)
+- **unstable_cache**: components/newsletter/NewsletterTab(?s), lib/agents/memory(3600s), lib/auto/query(300/3600s), lib/content-dates(?s), lib/keywords/archive(?s), lib/naver/screens(?s), lib/reports/query(3600s)
 - **라우트 revalidate**: /agents/[name](3600), /agents(3600), /api/crypto(300), /api/exchange(3600), /api/market(300), /api/music-search(86400), /api/weather(1800), /feed.xml(3600), /llms.txt(3600), /reports/[period]/[start](3600), app/sitemap(3600), components/auto/AutoTab(300), components/reports/ReportsTab(3600)
 - **SWR**: components/newsletter/ContentInteraction, components/reports/ReportsDashboard
 - **Realtime(postgres_changes)**: components/newsletter/ContentInteraction(content_comments), components/office/ActivityLog(logs), components/office/AgentStatusPanel(agents)

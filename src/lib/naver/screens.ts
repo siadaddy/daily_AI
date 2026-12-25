@@ -93,5 +93,5 @@ export const fetchScreens = unstable_cache(
     }
   },
   ['naver-screens'],
-  { revalidate: 300, tags: ['naver-screens'] }
+  { revalidate: false, tags: ['naver-screens'] }
 )

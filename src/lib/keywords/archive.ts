@@ -81,7 +81,7 @@ export const getTopKeywords = unstable_cache(
     }
   },
   ['top-keywords'],
-  { revalidate: 86400, tags: ['top-keywords'] }
+  { revalidate: false, tags: ['top-keywords'] }
 )
 
 /** 해당 키워드가 등장한 전 기간 뉴스 (최신순) */
@@ -107,5 +107,5 @@ export const getNewsByKeyword = unstable_cache(
     }
   },
   ['news-by-keyword'],
-  { revalidate: 86400 }
+  { revalidate: false, tags: ['news-by-keyword'] }
 )

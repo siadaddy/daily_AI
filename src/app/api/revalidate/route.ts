@@ -34,6 +34,7 @@ const DATA_TAGS = [
   'naver-screens',
   'content-dates',
   'top-keywords',
+  'news-by-keyword',
 ] as const
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/

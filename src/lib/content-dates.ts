@@ -27,12 +27,12 @@ async function selectDates(limit?: number): Promise<string[]> {
 export const fetchAvailableDates = unstable_cache(
   (limit = 60): Promise<string[]> => selectDates(limit),
   ['available-dates'],
-  { revalidate: 3600, tags: ['content-dates'] }
+  { revalidate: false, tags: ['content-dates'] }
 )
 
 /** sitemap / generateStaticParams용 — 콘텐츠가 존재하는 전체 날짜 */
 export const fetchAllContentDates = unstable_cache(
   (): Promise<string[]> => selectDates(),
   ['all-content-dates'],
-  { revalidate: 3600, tags: ['content-dates'] }
+  { revalidate: false, tags: ['content-dates'] }
 )
