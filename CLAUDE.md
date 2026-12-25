@@ -39,11 +39,52 @@ Korean AI news dashboard (한국 AI 뉴스 대시보드). Content is generated d
 
 **`pipeline/` and `ai-crew/` intentionally diverged.** They share file names (`music_curator.py`, `gemini_client.py`, `agent_memory.py`) but are NOT copies: pipeline's music curator writes to Supabase, ai-crew's writes JSON files to `public/music/`. Do not "deduplicate" them into one, and do not assume a fix in one applies to the other.
 
+## 인프라·캐시 현황 — 변경 시 주의사항 (2026-12-25 동기화)
+
+최근 인프라·캐시 작업(PR #3~#5, Supabase 무료 이관)으로 바뀐 현재 상태다. **아래 내용을 되돌리면 Supabase 무료 한도(402)나 Vercel Hobby CPU/ISR 한도 문제가 다시 생긴다.** 시크릿 값은 여기에도 코드에도 적지 않는다(이름만).
+
+### Supabase — 서울 리전 무료 프로젝트로 이관 완료 (2026-12-22)
+
+- 옛 프로젝트 `rlaemixsrmhocxjhkjxl`은 결제 주기 평균 사용량이 1.356 GB / 1 GB에 달해 402로 제한됐다.
+- 서울 리전 새 무료 프로젝트 `daily-ai`(`kpljcxcytlixdmuftfmc`)로 이관 완료.
+- 18개 테이블 전부 RLS ON. `card_news` 테이블과 `card-images` 스토리지 버킷에는 `TO public` 쓰기 정책이 **없다** — 공개 쓰기 정책을 추가하지 말 것(쓰기는 파이프라인이 service role 키로 한다).
+
+### 이미지 압축 (PR #3, `66c3e5b`)
+
+- `pipeline/agents/designer.py`는 카드 이미지를 업로드 전에 **WebP Q80**으로 변환한다(변환 실패·용량 미감소 시에만 원본 PNG 유지).
+- `scripts/capture-site.mjs`는 화면 캡처를 **JPEG Q80**(`type: 'jpeg', quality: 80`)으로 저장·업로드한다. PNG로 되돌리지 말 것 — 예전 1024px PNG는 장당 1.4~1.8MB로 82일 만에 약 550MB를 채웠다.
+
+### Vercel Hobby CPU/ISR 최적화 (PR #4, `081b668`)
+
+- `src/proxy.ts`는 `sb-`로 시작하는 Supabase 세션 쿠키가 있는 요청에서만 `supabase.auth.getUser()`를 호출해 세션을 갱신한다. 쿠키 없는 익명·크롤러 요청은 Supabase 클라이언트 생성과 네트워크 왕복을 건너뛴다. 이 조건을 빼지 말 것.
+- `/keyword/[keyword]`는 `TOP_KEYWORD_COUNT = 200`(`src/lib/keywords/archive.ts`)을 유지하고 `export const dynamicParams = false`다. 상한을 늘리면 빌드 시 생성 페이지 수와 CPU가 늘어난다.
+- `DateNav`와 `/keyword` 링크(`src/app/keyword/page.tsx`, `src/app/keyword/[keyword]/page.tsx`)에는 `prefetch={false}`가 적용되어 있다. 같은 목록 링크를 새로 만들 때도 유지한다.
+
+### 온디맨드 재검증 (PR #5, `965701b`) — 시간 기반 ISR을 다시 넣지 말 것
+
+- 뉴스 지면은 시간 기반 ISR(`revalidate = 300` / `86400` 등)을 제거하고 `export const revalidate = false`로 두었다(`/news/[date]`, `/news/[date]/naver`, `/keyword`, `/keyword/[keyword]`). 다시 숫자 `revalidate`를 넣지 말 것.
+- **중요(Next.js 16 함정)**: `unstable_cache` 옵션에 숫자 `revalidate`를 넣으면 그 fetcher를 쓰는 라우트의 `export const revalidate = false`까지 그 주기로 덮어써진다. 하루 1회 발행으로 바뀌는 데이터 fetcher는 반드시 **`revalidate: false` + `tags`** 유지:
+  - `src/components/newsletter/NewsletterTab.tsx` — `card_news`, `articles`, `news_cards`, `news_trends`
+  - `src/lib/content-dates.ts` — `content-dates`
+  - `src/lib/naver/screens.ts` — `naver-screens`
+  - `src/lib/keywords/archive.ts` — `top-keywords`, `news-by-keyword`
+- `POST /api/revalidate`(`src/app/api/revalidate/route.ts`)가 위 데이터 태그와 핵심 경로(`/`, `/keyword`, 본문의 `date`가 있으면 `/news/{date}`·`/news/{date}/naver`)를 무효화한다. `paths`는 허용 목록(`/`, `/keyword`, `/news/{date}`, `/news/{date}/naver`, `/api/naver-card/{date}/{index}`)만 받는다.
+  - 인증: `Authorization: Bearer <REVALIDATE_SECRET>` 또는 `x-revalidate-secret` 헤더. `REVALIDATE_SECRET`이 없으면 **500(fail-closed)**, 값 불일치는 401. 이 값은 Vercel Production 환경변수와 GitHub Actions Secrets 양쪽에 등록되어 있다.
+- `.github/workflows/pipeline-daily.yml` 흐름: `guard → collect → generate` 뒤에 `revalidate`·`capture` 잡이 각각 `needs: generate`로 이어 붙는다. `revalidate` 잡이 `POST https://siadaddy-ai.vercel.app/api/revalidate`를 `{"date":"YYYY-MM-DD"}`(KST 오늘)로 호출하고, 실패 시 ntfy로 알린다.
+
+### 배포·일정 참고
+
+- 매일 06:00 KST에 `cron-job.org`가 `pipeline-daily.yml`의 `workflow_dispatch`를 트리거한다. 워크플로 파일에는 GitHub `schedule` 백업 슬롯(06:00 KST + 백업 4개)도 남아 있고, 그날 치가 이미 있으면 `guard`가 건너뛴다.
+
+### 후속 확인 사항
+
+- `/news/[date]/naver`와 `/api/naver-card/[date]/[index]`는 PR #5 시점 빌드에서 동적(`ƒ`) 라우트로 잡혀 있었다. PR #5 이후 Vercel 30일 롤링 `ISR Writes` / `Fluid Active CPU` 감소 추이를 모니터링한다.
+
 ## Web app architecture (`src/`)
 
 **App Router** with `src/` directory layout and `@/*` alias pointing to `src/*`. The file-level map lives in `docs/CODEMAP.md` — it is not duplicated here (the old hand-written tree went stale). Rules that the codemap can't express:
 
-- `src/proxy.ts` is the Next 16 proxy (middleware): refreshes Supabase auth cookies on every non-static request.
+- `src/proxy.ts` is the Next 16 proxy (middleware): refreshes Supabase auth cookies on non-static requests **that carry an `sb-` session cookie only** — anonymous/crawler requests skip the Supabase round-trip (see 인프라·캐시 현황; do not revert).
 - Four Supabase clients, pick by context: `lib/supabase/public.ts` (anon, no cookies — all `unstable_cache` fetchers, sitemap, feed), `server.ts` (cookies — Route Handlers / Server Actions), `client.ts` (browser only), `admin.ts` (service-role — report generation only).
 - All external APIs (weather/exchange/crypto/market/YouTube) are proxied through `/api/*` Route Handlers to avoid client CORS.
 - Standalone routes exist besides the tab SPA: `/news/[date]` (+ `/naver` blog export), `/reports/[period]/[start]`, `/keyword[/…]`, `/agents[/…]`, `/about`, plus `sitemap`, `feed.xml`, `llms.txt`.
@@ -68,7 +109,8 @@ Korean AI news dashboard (한국 AI 뉴스 대시보드). Content is generated d
 
 ## Data fetching strategy
 
-- News/reports → Server Components with `unstable_cache` (card news 300s, date list/reports 3600s)
+- News (newsletter, dates, naver screens, keyword archive) → Server Components with `unstable_cache`, `revalidate: false` + tags; refreshed only by `POST /api/revalidate` (see 인프라·캐시 현황 — do not add numeric `revalidate`)
+- Reports / agents → `unstable_cache` 3600s
 - Agent status & activity log → Supabase Realtime subscription (Client Components, office tab); `ContentInteraction` also subscribes for live comments
 - Weather/exchange/market/crypto → `/api/*` Route Handlers, fetched by dashboard widgets with plain `useEffect`+`fetch` (SWR is used only in `ReportsDashboard` and `ContentInteraction`)
 - Clock → `useInterval` client-side only
@@ -123,6 +165,7 @@ NEXT_PUBLIC_SUPABASE_ANON_KEY=
 SUPABASE_SERVICE_ROLE_KEY=  # report upsert (RLS bypass) — server-only
 OPENAI_API_KEY=        # weekly/monthly report generation (gpt-4o-mini)
 CRON_SECRET=           # report cron auth + manual backfill
+REVALIDATE_SECRET=     # POST /api/revalidate auth (also in GitHub Actions Secrets)
 YOUTUBE_API_KEY=       # music search
 ```
 
