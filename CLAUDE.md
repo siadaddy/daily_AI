@@ -170,3 +170,9 @@ YOUTUBE_API_KEY=       # music search
 ```
 
 Pipeline (`pipeline/.env`, from `pipeline/.env.example`): `SUPABASE_URL`, `SUPABASE_KEY`, `NAVER_CLIENT_*`, `GEMINI_API_KEY*`, `GROQ_API_KEY*`, `HF_TOKEN*`, `NTFY_TOPIC`. In CI these come from GitHub Actions secrets.
+
+## AI 공유 작업함 (`handoff/`)
+
+- 피클 ↔ 클로드코드가 복붙 없이 기획·팩트체크·릴스 브리프를 주고받는 작업 문서 폴더다(코드·파이프라인 아님).
+- 규칙은 `handoff/README.md`: 파일명 `YYYY-MM-DD-주제.md`, 상단 front matter `status`(`draft`/`fact-checked`/`ready`/`published`)·`updated_by`(`pickle`/`claude-code`/`user`)·`updated_at`(KST). 진행 중인 주제는 같은 파일을 갱신한다.
+- 이 저장소는 공개다 — 시크릿·토큰·개인 연락처 등 민감 정보는 `handoff/`에 절대 커밋하지 않는다.
